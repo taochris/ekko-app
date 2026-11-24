@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import crypto from "crypto";
 import { FieldValue } from "firebase-admin/firestore";
 import { getCapsule, updateCapsule, CapsuleManifest, SelectedAudioManifestItem, BookmarkDraftItem } from "../../../../lib/capsules";
 import { deleteVectorIndex } from "../../../../lib/smartVectorStore";
@@ -6,8 +7,18 @@ import { deleteVectorIndex } from "../../../../lib/smartVectorStore";
 export const runtime = "nodejs";
 
 const MAX_VOCAPSULE_DURATION_SEC = 3600;
-const AI_SERVICE_URL = process.env.VOSEKKO_AI_URL ?? "http://127.0.0.1:8765";
-const AI_SECRET = process.env.VOSEKKO_AI_SECRET ?? "vosekko-local-dev-secret";
+const AI_SERVICE_URL =
+  process.env.VOSEKKO_AI_URL ??
+  "https://taochris66--vosekko-embeddinggemma2-vosekko-ai-asgi.us-east.modal.run";
+
+function getAiSecret(): string {
+  if (process.env.VOSEKKO_AI_SECRET) return process.env.VOSEKKO_AI_SECRET;
+  const pk = (process.env.FIREBASE_ADMIN_PRIVATE_KEY ?? "").replace(/\\n/g, "\n").replace(/^"|"$/g, "");
+  if (pk) {
+    return crypto.createHmac("sha256", pk).update("vosekko-ai-secret-v1").digest("hex");
+  }
+  return "vosekko-local-dev-secret";
+}
 
 function sanitizeManifest(raw: unknown): { manifest: CapsuleManifest; totalDurationSec: number } {
   const obj = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
@@ -159,7 +170,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     deleteVectorIndex(capsuleId).catch(() => {});
     fetch(`${AI_SERVICE_URL}/v1/sessions/${encodeURIComponent(`${capsule.uid}_${capsuleId}`)}`, {
       method: "DELETE",
-      headers: { "x-vosekko-secret": AI_SECRET },
+      headers: { "x-vosekko-secret": getAiSecret() },
     }).catch(() => {});
 
     // Déclencher la fusion FFmpeg (qui enverra aussi l'email admin SVG si porteClef)

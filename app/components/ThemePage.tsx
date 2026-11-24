@@ -465,7 +465,11 @@ export default function ThemePage({ theme, hideImageUpload, variant = "numerique
         {step === "loading" && (
           <LoadingScreen
             config={config}
-            onDone={() => setStep("capsule")}
+            onDone={() => {
+              if (!smartSearchEnabled && !advanceCapsuleId) {
+                setStep("capsule");
+              }
+            }}
           />
         )}
         {step === "capsule" && (
@@ -790,16 +794,20 @@ function CapsuleScreen({
       });
       const data = await res.json();
       if (data.url) {
-        // Stocker la photo en sessionStorage pour l'uploader après paiement
+        // Stocker la photo en sessionStorage (avec await) pour l'uploader après paiement Stripe
         if (coverPhoto) {
           try {
             const reader = new FileReader();
-            reader.onload = () => {
-              sessionStorage.setItem("ekko_cover_photo", reader.result as string);
-              sessionStorage.setItem("ekko_cover_photo_name", coverPhoto.name);
-              sessionStorage.setItem("ekko_cover_photo_type", coverPhoto.type);
-            };
-            reader.readAsDataURL(coverPhoto);
+            await new Promise<void>((resolve) => {
+              reader.onload = () => {
+                sessionStorage.setItem("ekko_cover_photo", reader.result as string);
+                sessionStorage.setItem("ekko_cover_photo_name", coverPhoto.name);
+                sessionStorage.setItem("ekko_cover_photo_type", coverPhoto.type);
+                resolve();
+              };
+              reader.onerror = () => resolve();
+              reader.readAsDataURL(coverPhoto);
+            });
           } catch { /* ignore */ }
         }
         window.location.href = data.url;
