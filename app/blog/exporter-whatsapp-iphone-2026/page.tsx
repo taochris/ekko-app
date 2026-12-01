@@ -125,7 +125,7 @@ export default function ArticleWhatsAppIphone() {
             </P>
             <P>
               Et une fois récupérés, ces audios peuvent même devenir quelque chose de plus beau : un souvenir vivant à réécouter grâce à{" "}
-              <a href="https://vosekko.com" style={{ color: accent, fontWeight: 400, textDecoration: "underline", textUnderlineOffset: 3 }}>VOSEKKO</a>.
+              <a href="https://www.vosekko.com" style={{ color: accent, fontWeight: 400, textDecoration: "underline", textUnderlineOffset: 3 }}>VOSEKKO</a>.
             </P>
           </div>
 

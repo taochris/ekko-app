@@ -82,7 +82,7 @@ export default function RGPDPage() {
               Politique de confidentialité
             </h1>
             <p className="ekko-serif" style={{ fontSize: 13, color: "rgba(240,232,216,0.35)" }}>
-              En vigueur au 5 mai 2026 — Service VOSEKKO · vosekko.com
+              En vigueur au 5 mai 2026 — Service VOSEKKO · www.vosekko.com
             </p>
             <div style={{ height: 1, background: "rgba(255,255,255,0.06)", marginTop: 28 }} />
           </div>
@@ -113,7 +113,7 @@ export default function RGPDPage() {
         <Section title="1 — Responsable du traitement">
           <P>
             Le service VOSEKKO est édité et exploité par la société <strong style={{ color: "#f0e8d8" }}>VosEkko</strong> (SAS en cours d&apos;immatriculation au RCS), accessible à l&apos;adresse{" "}
-            <a href="https://vosekko.com" style={{ color: accent, textDecoration: "underline", textUnderlineOffset: 2 }}>vosekko.com</a>.
+            <a href="https://www.vosekko.com" style={{ color: accent, textDecoration: "underline", textUnderlineOffset: 2 }}>www.vosekko.com</a>.
           </P>
           <P>
             Contact protection des données :{" "}
@@ -255,7 +255,7 @@ export default function RGPDPage() {
           <P>
             VosEkko se réserve le droit de modifier la présente politique à tout moment. En cas de modification substantielle,
             vous serez informé par email. La version en vigueur est toujours accessible à l'adresse{" "}
-            <a href="https://vosekko.com/rgpd" style={{ color: accent, textDecoration: "underline", textUnderlineOffset: 2 }}>vosekko.com/rgpd</a>.
+            <a href="https://www.vosekko.com/rgpd" style={{ color: accent, textDecoration: "underline", textUnderlineOffset: 2 }}>www.vosekko.com/rgpd</a>.
           </P>
         </Section>
 

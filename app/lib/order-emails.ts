@@ -60,7 +60,7 @@ export function buildKeychainEmail({ capsuleId, engraveName, format, shippingNam
           <p style="margin:0;font-size:13px;color:rgba(240,232,216,0.5);line-height:1.75;font-style:italic;">Des questions ? Répondez à cet email ou écrivez-nous à <a href="mailto:vosekko@outlook.com" style="color:#c9a96e;">vosekko@outlook.com</a>.</p>
         </td></tr>
         <tr><td style="padding:20px 40px 28px;border-top:1px solid rgba(255,255,255,0.06);text-align:center;">
-          <p style="margin:0;font-size:11px;color:rgba(240,232,216,0.25);">© VOSEKKO · <a href="https://vosekko.com" style="color:rgba(240,232,216,0.35);text-decoration:none;">vosekko.com</a> · <a href="https://vosekko.com/cgv" style="color:rgba(240,232,216,0.35);text-decoration:none;">CGV</a></p>
+          <p style="margin:0;font-size:11px;color:rgba(240,232,216,0.25);">© VOSEKKO · <a href="https://www.vosekko.com" style="color:rgba(240,232,216,0.35);text-decoration:none;">www.vosekko.com</a> · <a href="https://www.vosekko.com/cgv" style="color:rgba(240,232,216,0.35);text-decoration:none;">CGV</a></p>
         </td></tr>
       </table>
     </td></tr>
@@ -385,7 +385,7 @@ export async function sendKeychainOrderEmails({
       `✉️ Email : ${customerEmail || "Non renseigné"}`,
       "",
       `🔗 Lien QR/NFC : ${shortUrl}`,
-      `👉 Gérer dans Mon compte : https://vosekko.com/compte`,
+      `👉 Gérer dans Mon compte : https://www.vosekko.com/compte`,
     ].join("\n");
 
     sendTelegramOrderAlert(tgText).catch((e) => console.error("[order-emails] telegram:", e));

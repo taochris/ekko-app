@@ -112,7 +112,7 @@ export default function ArticleTelegramIphone() {
             </P>
             <P>Bonne nouvelle : c&apos;est possible.</P>
             <P>
-              Mais sur Telegram, il y a une particularité importante — et c&apos;est là que <a href="https://vosekko.com" style={{ color: accent, textDecoration: "underline", textUnderlineOffset: 3 }}>VOSEKKO</a> simplifie tout une fois vos données récupérées.
+              Mais sur Telegram, il y a une particularité importante — et c&apos;est là que <a href="https://www.vosekko.com" style={{ color: accent, textDecoration: "underline", textUnderlineOffset: 3 }}>VOSEKKO</a> simplifie tout une fois vos données récupérées.
             </P>
           </div>
 
@@ -342,7 +342,7 @@ export default function ArticleTelegramIphone() {
           </div>
           <P>Une fois les données récupérées, le plus difficile reste de retrouver les bons audios.</P>
           <P>
-            Et c&apos;est exactement là que <a href="https://vosekko.com" style={{ color: accent, textDecoration: "underline", textUnderlineOffset: 3 }}>VOSEKKO</a> intervient :
+            Et c&apos;est exactement là que <a href="https://www.vosekko.com" style={{ color: accent, textDecoration: "underline", textUnderlineOffset: 3 }}>VOSEKKO</a> intervient :
             simplifier l&apos;accès à vos souvenirs… et leur redonner de la valeur.
           </P>
 

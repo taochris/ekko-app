@@ -15,6 +15,19 @@ const nextConfig: NextConfig = {
     "ogg-opus-decoder", "opus-decoder", "@wasm-audio-decoders", "@eshaz/web-worker",
     "opentype.js",
   ],
+  async headers() {
+    return [
+      {
+        source: "/:path*",
+        has: [{ type: "host", value: "ekko-app-six.vercel.app" }],
+        headers: [{ key: "X-Robots-Tag", value: "noindex, nofollow" }],
+      },
+      {
+        source: "/(v|c|capsule|compte|account|payment-success|preview|api)(/.*)?",
+        headers: [{ key: "X-Robots-Tag", value: "noindex, nofollow" }],
+      },
+    ];
+  },
   outputFileTracingIncludes: {
     "/api/capsules/[id]/process": ["./node_modules/@ffmpeg-installer/**"],
     "/api/stripe/webhook":        ["./public/fonts/**"],

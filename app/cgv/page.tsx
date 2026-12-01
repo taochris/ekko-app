@@ -107,7 +107,7 @@ export default function CGVPage() {
             Conditions Générales de Vente
           </h1>
           <p className="ekko-serif" style={{ fontSize: 13, color: "rgba(240,232,216,0.35)" }}>
-            Version du 25 septembre 2026 — VOSEKKO · vosekko.com
+            Version du 25 septembre 2026 — VOSEKKO · www.vosekko.com
           </p>
           <div style={{ height: 1, background: "rgba(255,255,255,0.06)", marginTop: 28 }} />
         </div>
@@ -116,8 +116,8 @@ export default function CGVPage() {
         <Section title="Article 1 — Identification de l'entreprise">
           <P>
             Le service VOSEKKO est édité et exploité par la société <strong style={{ color: "#f0e8d8" }}>VosEkko</strong>, Société par Actions Simplifiée (SAS) en cours d&apos;immatriculation au Registre du Commerce et des Sociétés (RCS), accessible à l&apos;adresse{" "}
-            <a href="https://vosekko.com" style={{ color: accent, textDecoration: "underline", textUnderlineOffset: 2 }}>
-              vosekko.com
+            <a href="https://www.vosekko.com" style={{ color: accent, textDecoration: "underline", textUnderlineOffset: 2 }}>
+              www.vosekko.com
             </a>.
           </P>
           <P>
@@ -134,7 +134,7 @@ export default function CGVPage() {
         {/* Article 2 */}
         <Section title="Article 2 — Objet">
           <P>
-            Les présentes Conditions Générales de Vente (CGV) régissent les achats de vocapsules numériques et de porte-clés personnalisés effectués sur vosekko.com, entre VosEkko et le client.
+            Les présentes Conditions Générales de Vente (CGV) régissent les achats de vocapsules numériques et de porte-clés personnalisés effectués sur www.vosekko.com, entre VosEkko et le client.
           </P>
           <P>
             Toute commande implique l&apos;acceptation pleine et entière des présentes CGV.
@@ -346,7 +346,7 @@ export default function CGVPage() {
             Les fichiers audio fournis par le client restent sa propriété exclusive. Le client garantit être titulaire des droits sur les contenus qu&apos;il importe et dégage VosEkko de toute responsabilité à cet égard.
           </P>
           <P>
-            L&apos;interface, les textes, les visuels et le code de la plateforme vosekko.com sont la propriété de VosEkko et sont protégés par le droit de la propriété intellectuelle.
+            L&apos;interface, les textes, les visuels et le code de la plateforme www.vosekko.com sont la propriété de VosEkko et sont protégés par le droit de la propriété intellectuelle.
           </P>
         </Section>
 

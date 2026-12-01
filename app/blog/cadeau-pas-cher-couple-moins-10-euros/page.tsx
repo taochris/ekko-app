@@ -239,7 +239,7 @@ export default function CadeauPasCherCouplePage() {
             <EkkoBlock>
               <p style={{ marginBottom: 12 }}>
                 C'est exactement ce que propose{" "}
-                <a href="https://vosekko.com" target="_blank" rel="noopener noreferrer" style={{ color: accent, textDecoration: "underline", textUnderlineOffset: 3, fontWeight: 500 }}>
+                <a href="https://www.vosekko.com" target="_blank" rel="noopener noreferrer" style={{ color: accent, textDecoration: "underline", textUnderlineOffset: 3, fontWeight: 500 }}>
                   VOSEKKO
                 </a>{" "}:
               </p>
@@ -249,7 +249,7 @@ export default function CadeauPasCherCouplePage() {
                 "créer une capsule audio unique",
               ]} />
               <p style={{ marginTop: 8 }}>👉 Tu peux même commencer simplement : écouter gratuitement tes audios et voir ce que tu peux retrouver sur ton espace{" "}
-                <a href="https://vosekko.com" target="_blank" rel="noopener noreferrer" style={{ color: accent, textDecoration: "underline", textUnderlineOffset: 3 }}>
+                <a href="https://www.vosekko.com" target="_blank" rel="noopener noreferrer" style={{ color: accent, textDecoration: "underline", textUnderlineOffset: 3 }}>
                   VosEkko
                 </a>
                 , avant de créer quoi que ce soit.

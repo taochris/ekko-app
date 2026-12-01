@@ -121,7 +121,7 @@ export default function ArticleInstagramAndroid() {
             {/* Phrase mise en valeur */}
             <div style={{ margin: "28px 0", padding: "20px 24px", borderRadius: 16, background: `${insta}0d`, border: `1px solid ${insta}30` }}>
               <p className="ekko-serif" style={{ fontSize: 16, lineHeight: 1.7, margin: 0 }}>
-                C&apos;est justement là que <a href="https://vosekko.com" style={{ color: accent, fontWeight: 400, textDecoration: "underline", textUnderlineOffset: 3 }}>VOSEKKO</a> devient utile : retrouver et extraire facilement vos audios importants, sans fouiller manuellement partout.{" "}
+                C&apos;est justement là que <a href="https://www.vosekko.com" style={{ color: accent, fontWeight: 400, textDecoration: "underline", textUnderlineOffset: 3 }}>VOSEKKO</a> devient utile : retrouver et extraire facilement vos audios importants, sans fouiller manuellement partout.{" "}
                 <span style={{ color: accent, fontWeight: 400 }}>Vous pouvez même l&apos;utiliser gratuitement pour voir quels audios sont récupérables.</span>
               </p>
             </div>

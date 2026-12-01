@@ -214,7 +214,7 @@ export default function ArticleMessengerAndroid() {
               "navigation beaucoup plus simple",
               "tri des audios beaucoup plus rapide",
             ]} />
-            <P>Puis importez le fichier dans <a href="https://vosekko.com" style={{ color: accent, textDecoration: "underline", textUnderlineOffset: 3 }}>VOSEKKO</a> — les audios des conversations classiques sont inclus directement.</P>
+            <P>Puis importez le fichier dans <a href="https://www.vosekko.com" style={{ color: accent, textDecoration: "underline", textUnderlineOffset: 3 }}>VOSEKKO</a> — les audios des conversations classiques sont inclus directement.</P>
           </SolutionBlock>
 
           <Separator />
@@ -375,7 +375,7 @@ export default function ArticleMessengerAndroid() {
           </div>
           <P>Une fois cette différence comprise, tout devient beaucoup plus simple.</P>
           <P>
-            Et c&apos;est exactement là que <a href="https://vosekko.com" style={{ color: accent, textDecoration: "underline", textUnderlineOffset: 3 }}>VOSEKKO</a> intervient :
+            Et c&apos;est exactement là que <a href="https://www.vosekko.com" style={{ color: accent, textDecoration: "underline", textUnderlineOffset: 3 }}>VOSEKKO</a> intervient :
             retrouver vos audios facilement… et leur redonner de la valeur.
           </P>
 

@@ -166,7 +166,7 @@ export default function FlirterSelonGenerationsPage() {
             </p>
             <p className="ekko-serif" style={{ fontSize: 16, color: "rgba(240,232,216,0.88)", lineHeight: 1.75, marginBottom: 14 }}>
               Aujourd'hui, une application permet justement de conserver ces instants autrement. Avec{" "}
-              <a href="https://vosekko.com" target="_blank" rel="noopener noreferrer" style={{ color: accent, textDecoration: "underline", textUnderlineOffset: 3 }}>
+              <a href="https://www.vosekko.com" target="_blank" rel="noopener noreferrer" style={{ color: accent, textDecoration: "underline", textUnderlineOffset: 3 }}>
                 VOSEKKO
               </a>
               , il est possible de transformer des messages vocaux en véritables capsules audio à garder, réécouter ou offrir.

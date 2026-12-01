@@ -128,7 +128,7 @@ export default function ArticleInstagramIphone() {
               Une fois le fichier téléchargé, vos messages et médias sont bien présents — mais ils se trouvent dans une archive avec de nombreux dossiers.
             </P>
             <Callout emoji="👉" color={insta}>
-              C&apos;est justement là qu&apos;<a href="https://vosekko.com" style={{ color: accent, fontWeight: 400, textDecoration: "underline", textUnderlineOffset: 3 }}>VOSEKKO</a> devient utile : l&apos;application vous aide à retrouver et extraire facilement les audios importants, sans fouiller manuellement dans tous les fichiers.{" "}
+              C&apos;est justement là qu&apos;<a href="https://www.vosekko.com" style={{ color: accent, fontWeight: 400, textDecoration: "underline", textUnderlineOffset: 3 }}>VOSEKKO</a> devient utile : l&apos;application vous aide à retrouver et extraire facilement les audios importants, sans fouiller manuellement dans tous les fichiers.{" "}
               <strong style={{ color: "#f0e8d8" }}>Vous pouvez même l&apos;utiliser gratuitement pour voir quels audios sont récupérables avant d&apos;aller plus loin.</strong>
             </Callout>
           </div>
