@@ -150,15 +150,21 @@ export default function ProduitPage() {
             fontSize: "clamp(1.8rem, 4vw, 2.8rem)", lineHeight: 1.25,
             color: "#f0e8d8", marginBottom: 20,
           }}>
-            Votre voix, gravée dans le <em style={{ fontStyle: "italic", color: "#c9a96e" }}>bois</em>
+            Porte-clé audio personnalisé avec <em style={{ fontStyle: "italic", color: "#c9a96e" }}>QR code</em>
           </h1>
           <p style={{
-            fontFamily: "Georgia, serif", fontStyle: "italic",
+            fontFamily: "Georgia, serif",
             fontSize: 16, lineHeight: 1.8,
-            color: "rgba(240,232,216,0.65)", maxWidth: 560, margin: "0 auto 32px",
+            color: "rgba(240,232,216,0.75)", maxWidth: 620, margin: "0 auto 16px",
           }}>
-            Un porte-clés en bois gravé au laser avec votre QR code unique.
-            Scannez-le, et la voix de ceux que vous aimez reprend vie.
+            Réunissez plusieurs messages vocaux de vos proches dans une seule vocapsule, puis réécoutez-les en scannant le porte-clé en bois gravé au laser, ou en approchant un téléphone compatible avec l&apos;option NFC.
+          </p>
+          <p style={{
+            fontFamily: "Georgia, serif", fontStyle: "italic",
+            fontSize: 14, lineHeight: 1.7,
+            color: "rgba(240,232,216,0.55)", maxWidth: 560, margin: "0 auto 32px",
+          }}>
+            Aucune application à installer : la voix de ceux que vous aimez reprend vie en un geste.
           </p>
         </motion.div>
 
@@ -526,6 +532,50 @@ export default function ProduitPage() {
         </motion.div>
       </section>
 
+
+      {/* Versions, prix, délai, durée */}
+      <section style={{ position: "relative", zIndex: 10, maxWidth: 900, margin: "0 auto", padding: "0 24px 64px" }}>
+        <h2 style={{ fontFamily: "Georgia, serif", fontWeight: 400, fontSize: 24, color: "#f0e8d8", textAlign: "center", marginBottom: 24 }}>
+          Les deux versions du porte-clé
+        </h2>
+        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 16, marginBottom: 20 }} className="produit-detail-grid">
+          {[
+            { name: "QR code gravé", price: "24,90 €", desc: "Scannez le QR code gravé avec l'appareil photo de n'importe quel smartphone." },
+            { name: "QR code + puce NFC", price: "27,90 €", desc: "Même porte-clé, avec une puce NFC autocollante au dos (+3,00 €) pour ouvrir la vocapsule en approchant un téléphone compatible." },
+          ].map((v) => (
+            <div key={v.name} style={{ padding: "20px 22px", borderRadius: 16, background: "rgba(255,255,255,0.03)", border: "1px solid rgba(201,169,110,0.2)" }}>
+              <h3 style={{ fontFamily: "Georgia, serif", fontWeight: 500, fontSize: 16, color: "#f0e8d8", margin: "0 0 6px" }}>{v.name}</h3>
+              <p style={{ fontFamily: "Georgia, serif", fontSize: 26, fontWeight: 300, color: "#c9a96e", margin: "0 0 10px" }}>
+                {v.price} <span style={{ fontSize: 11, color: "rgba(240,232,216,0.4)" }}>TTC</span>
+              </p>
+              <p style={{ fontFamily: "Georgia, serif", fontSize: 13, lineHeight: 1.7, color: "rgba(240,232,216,0.6)", margin: 0 }}>{v.desc}</p>
+            </div>
+          ))}
+        </div>
+        <ul style={{ listStyle: "none", padding: 0, margin: "0 0 24px", display: "grid", gap: 8, fontFamily: "Georgia, serif", fontSize: 13.5, lineHeight: 1.7, color: "rgba(240,232,216,0.7)" }}>
+          <li>✦ <strong style={{ color: "#f0e8d8" }}>Délai indicatif :</strong> 5 à 7 jours ouvrés après confirmation du paiement, fabrication et expédition comprises.</li>
+          <li>✦ <strong style={{ color: "#f0e8d8" }}>20 ans d&apos;accès en ligne</strong> à vos audios, pour la version QR comme pour la version QR + NFC.</li>
+          <li>✦ Le QR code gravé permet toujours d&apos;accéder à la vocapsule, même si votre téléphone ne lit pas la puce NFC (<a href="/faq#nfc" style={{ color: "#c9a96e" }}>téléphones compatibles</a>).</li>
+          <li>✦ Vous n&apos;avez pas besoin d&apos;objet ? La <a href="/numerique" style={{ color: "#c9a96e" }}>vocapsule numérique</a> (fichier audio et QR code) est disponible dès 9,99 € TTC.</li>
+          <li>✦ Comment importer vos audios : <a href="/comment-ca-marche" style={{ color: "#c9a96e" }}>découvrez comment ça marche</a> ou consultez la <a href="/faq" style={{ color: "#c9a96e" }}>FAQ</a>. Voir aussi les <a href="/cgv" style={{ color: "#c9a96e" }}>CGV</a>.</li>
+        </ul>
+
+        <div className="produit-detail-grid" style={{ display: "grid", gridTemplateColumns: "1fr 250px", gap: 40, alignItems: "center", marginTop: 40 }}>
+          <div>
+            <h2 style={{ fontFamily: "Georgia, serif", fontWeight: 400, fontSize: 22, color: "#f0e8d8", margin: "0 0 12px" }}>
+              Ce que reçoit la personne
+            </h2>
+            <p style={{ fontFamily: "Georgia, serif", fontSize: 14, lineHeight: 1.8, color: "rgba(240,232,216,0.65)", margin: 0 }}>
+              Il suffit de scanner le QR code gravé ou d&apos;approcher le téléphone de la puce NFC. Le lecteur s&apos;ouvre aussitôt, sans application à installer, avec la photo et les messages que vous avez choisis.
+            </p>
+          </div>
+          <div style={{ justifySelf: "center", width: 250, aspectRatio: "240 / 290", borderRadius: 24, overflow: "hidden", border: "1px solid rgba(201,169,110,0.3)" }}>
+            <video autoPlay muted loop playsInline preload="metadata" aria-label="Démonstration : le lecteur VOSEKKO s'ouvre sur un smartphone après le scan du porte-clé" style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }}>
+              <source src="/images/video/Replace_name_on_smartphone_screen_202606022004.mp4" type="video/mp4" />
+            </video>
+          </div>
+        </div>
+      </section>
 
       {/* CTA */}
       <section style={{
