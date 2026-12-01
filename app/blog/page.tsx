@@ -1,5 +1,6 @@
 "use client";
 import { useRouter } from "next/navigation";
+import Link from "next/link";
 import { useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import BlobBackground from "../components/BlobBackground";
@@ -141,16 +142,14 @@ const CATEGORIES = [
   { id: "guides", label: "📱 Guides pratiques", count: ARTICLES.filter(a => a.category === "guides").length },
 ];
 
-function ArticleCard({ a, i, onClick }: { a: Article; i: number; onClick: () => void }) {
+function ArticleCard({ a, i }: { a: Article; i: number }) {
   return (
     <motion.article
       key={a.slug}
       initial={{ opacity: 0, y: 20 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.4, delay: i * 0.06 }}
-      onClick={onClick}
       style={{
-        cursor: "pointer",
         padding: "26px 30px",
         borderRadius: 20,
         background: "rgba(255,255,255,0.03)",
@@ -167,6 +166,7 @@ function ArticleCard({ a, i, onClick }: { a: Article; i: number; onClick: () => 
         (e.currentTarget as HTMLElement).style.background = "rgba(255,255,255,0.03)";
       }}
     >
+      <Link href={`/blog/${a.slug}`} style={{ textDecoration: "none", display: "block" }}>
       <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 12, flexWrap: "wrap" }}>
         <span className="ekko-serif" style={{ fontSize: 11, letterSpacing: "0.12em", textTransform: "uppercase", color: a.tagColor, padding: "3px 10px", borderRadius: 20, background: `${a.tagColor}18`, border: `1px solid ${a.tagColor}30` }}>
           {a.tag}
@@ -182,6 +182,7 @@ function ArticleCard({ a, i, onClick }: { a: Article; i: number; onClick: () => 
       <p className="ekko-serif" style={{ fontSize: 13, color: accent, marginTop: 14 }}>
         Lire l&apos;article →
       </p>
+      </Link>
     </motion.article>
   );
 }
@@ -289,7 +290,6 @@ export default function BlogPage() {
                 key={a.slug}
                 a={a}
                 i={i}
-                onClick={() => router.push(`/blog/${a.slug}`)}
               />
             ))}
           </motion.div>

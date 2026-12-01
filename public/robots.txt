@@ -1,12 +1,5 @@
 User-agent: *
 Allow: /
-Disallow: /v/
-Disallow: /c/
-Disallow: /capsule/
-Disallow: /compte
-Disallow: /account
-Disallow: /payment-success
-Disallow: /preview/
 Disallow: /api/
 
 Sitemap: https://www.vosekko.com/sitemap.xml
