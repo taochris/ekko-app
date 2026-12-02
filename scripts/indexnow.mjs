@@ -105,7 +105,7 @@ function getChangedPublicUrls() {
   let range = "HEAD~1..HEAD";
   if (prevSha && /^[0-9a-f]{7,40}$/i.test(prevSha) && !/^0+$/.test(prevSha)) {
     try {
-      execSync(`git cat-file -e ${prevSha}^{commit}`, { stdio: "ignore" });
+      execSync(`git rev-parse --verify ${prevSha}`, { stdio: "ignore" });
       range = `${prevSha}..${currSha}`;
     } catch {
       range = "HEAD~1..HEAD";
