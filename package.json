@@ -6,6 +6,8 @@
     "dev": "next dev",
     "dev:lan": "next dev --hostname 0.0.0.0",
     "build": "next build",
+    "postbuild": "node scripts/indexnow.mjs",
+    "indexnow": "node scripts/indexnow.mjs",
     "start": "next start",
     "lint": "eslint"
   },

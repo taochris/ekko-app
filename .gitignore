@@ -50,3 +50,4 @@ next-env.d.ts
 scripts/generate-all-samples.mjs
 scripts/test-font-paths.mjs
 lightburn-test.svg
+.indexnow-last-run.json
