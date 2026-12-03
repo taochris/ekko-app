@@ -1,5 +1,6 @@
 "use client";
 import { useState, useEffect, useRef } from "react";
+import { getAuth } from "firebase/auth";
 import { motion } from "framer-motion";
 import { useRouter } from "next/navigation";
 import BlobBackground from "./BlobBackground";
@@ -189,14 +190,21 @@ export default function ThemePage({
       email: currentUser.email ?? "",
     };
 
-    const isDevUser =
-      process.env.NODE_ENV === "development" ||
+    const isAdminTestUser =
+      currentUser.uid === "P2zXABb32JWGnOT0TZicWLL35lk2" ||
+      currentUser.email?.toLowerCase() === "taochris66@hotmail.fr" ||
+      currentUser.email?.toLowerCase() === "vosekko@outlook.com" ||
       (!!process.env.NEXT_PUBLIC_DEV_UID && currentUser.uid === process.env.NEXT_PUBLIC_DEV_UID);
+    const fbUser = isAdminTestUser ? getAuth().currentUser : null;
+    const idToken = fbUser ? await fbUser.getIdToken() : "";
 
     const res = await fetch("/api/stripe/checkout", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ ...payload, ...(isDevUser ? { devBypass: true } : {}) }),
+      headers: {
+        "Content-Type": "application/json",
+        ...(idToken ? { Authorization: `Bearer ${idToken}` } : {}),
+      },
+      body: JSON.stringify({ ...payload, ...(isAdminTestUser && idToken ? { devBypass: true } : {}) }),
     });
     const data = await res.json();
     if (data.capsuleId) {
@@ -233,8 +241,8 @@ export default function ThemePage({
       } catch { /* ignore */ }
     }
 
-    if (isDevUser && data.capsuleId) {
-      // En mode dev / admin bypass : pas de rechargement de page !
+    if (isAdminTestUser && idToken && data.capsuleId && !data.url) {
+      // En mode test administrateur vérifié : pas de rechargement de page !
       // On garde importedAudios directement en mémoire et on passe immédiatement à la sélection intelligente
       setAdvanceCapsuleId(data.capsuleId);
       setSmartSearchEnabled(true);
@@ -804,45 +812,55 @@ function CapsuleScreen({
       const uploadId = await uploadAudiosToStorage(audios);
       setStatus("redirecting");
 
-      // ── Bypass dev : sauter Stripe si c'est le compte dev ──
-      const isDevUser =
-        process.env.NODE_ENV === "development" ||
+      // ── Bypass administrateur authentifié : sauter Stripe si le compte admin est vérifié par token ──
+      const isAdminTestUser =
+        activeUser.uid === "P2zXABb32JWGnOT0TZicWLL35lk2" ||
+        activeUser.email?.toLowerCase() === "taochris66@hotmail.fr" ||
+        activeUser.email?.toLowerCase() === "vosekko@outlook.com" ||
         (!!process.env.NEXT_PUBLIC_DEV_UID && activeUser.uid === process.env.NEXT_PUBLIC_DEV_UID);
-      if (isDevUser) {
-        const devRes = await fetch("/api/stripe/checkout", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            theme,
-            uploadId,
-            storage: storageOption,
-            storageLabel,
-            uid: activeUser.uid ?? "",
-            accentColor: config.accent,
-            email: activeUser.email ?? "",
-            manifest,
-            devBypass: true,
-          }),
-        });
-        const devData = await devRes.json();
-        if (devData.capsuleId) {
-          // Stocker la photo en sessionStorage — elle sera uploadée quand la capsule sera ready
-          if (coverPhoto) {
-            try {
-              const reader = new FileReader();
-              await new Promise<void>((resolve) => {
-                reader.onload = () => {
-                  sessionStorage.setItem("ekko_cover_photo", reader.result as string);
-                  sessionStorage.setItem("ekko_cover_photo_name", coverPhoto.name);
-                  sessionStorage.setItem("ekko_cover_photo_type", coverPhoto.type);
-                  resolve();
-                };
-                reader.readAsDataURL(coverPhoto);
-              });
-            } catch { /* ignore */ }
+      if (isAdminTestUser) {
+        const fbUser = getAuth().currentUser;
+        const idToken = fbUser ? await fbUser.getIdToken() : "";
+        if (idToken) {
+          const devRes = await fetch("/api/stripe/checkout", {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              Authorization: `Bearer ${idToken}`,
+            },
+            body: JSON.stringify({
+              theme,
+              uploadId,
+              storage: storageOption,
+              storageLabel,
+              uid: activeUser.uid ?? "",
+              accentColor: config.accent,
+              email: activeUser.email ?? "",
+              manifest,
+              ...(appliedPromo ? { promoCode: appliedPromo.code } : {}),
+              expectedTotalCents: finalCents,
+              devBypass: true,
+            }),
+          });
+          const devData = await devRes.json();
+          if (devData.capsuleId) {
+            if (coverPhoto) {
+              try {
+                const reader = new FileReader();
+                await new Promise<void>((resolve) => {
+                  reader.onload = () => {
+                    sessionStorage.setItem("ekko_cover_photo", reader.result as string);
+                    sessionStorage.setItem("ekko_cover_photo_name", coverPhoto.name);
+                    sessionStorage.setItem("ekko_cover_photo_type", coverPhoto.type);
+                    resolve();
+                  };
+                  reader.readAsDataURL(coverPhoto);
+                });
+              } catch { /* ignore */ }
+            }
+            window.location.href = `/capsule/${devData.capsuleId}`;
+            return;
           }
-          window.location.href = `/capsule/${devData.capsuleId}`;
-          return;
         }
       }
 

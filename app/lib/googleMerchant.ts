@@ -11,8 +11,6 @@ export interface MerchantCredentialsConfig {
   productDataSourceId: string;
   promotionDataSourceId?: string;
   developerEmail?: string;
-  serviceAccountEmail?: string;
-  serviceAccountPrivateKey?: string;
   gcpRegisteredAt?: string | null;
   gcpRegisteredProjectId?: string | null;
 }
@@ -56,19 +54,15 @@ function base64UrlEncode(input: Buffer | string): string {
     .replace(/\//g, "_");
 }
 
+/**
+ * Résout la configuration Google Merchant API v1.
+ * SÉCURITÉ : la clé privée (`GOOGLE_MERCHANT_PRIVATE_KEY`) et l'email du compte de service (`GOOGLE_MERCHANT_CLIENT_EMAIL`)
+ * sont lus EXCLUSIVEMENT depuis les variables d'environnement serveur de Vercel.
+ * Aucun secret n'est stocké dans Firestore et aucun repli sur la clé privée Firebase (`FIREBASE_ADMIN_PRIVATE_KEY`) n'est effectué.
+ */
 export function resolveMerchantServiceAccount(stored?: Partial<MerchantCredentialsConfig>) {
-  const clientEmail = (
-    process.env.GOOGLE_MERCHANT_CLIENT_EMAIL ||
-    stored?.serviceAccountEmail ||
-    process.env.FIREBASE_ADMIN_CLIENT_EMAIL ||
-    ""
-  ).trim();
-
-  const rawKey =
-    process.env.GOOGLE_MERCHANT_PRIVATE_KEY ||
-    stored?.serviceAccountPrivateKey ||
-    process.env.FIREBASE_ADMIN_PRIVATE_KEY ||
-    "";
+  const clientEmail = (process.env.GOOGLE_MERCHANT_CLIENT_EMAIL ?? "").trim();
+  const rawKey = process.env.GOOGLE_MERCHANT_PRIVATE_KEY ?? "";
   const privateKey = rawKey.replace(/\\n/g, "\n").replace(/^"|"$/g, "").trim();
 
   const accountId = (
@@ -106,7 +100,9 @@ export function resolveMerchantServiceAccount(stored?: Partial<MerchantCredentia
 export async function getMerchantAccessToken(stored?: Partial<MerchantCredentialsConfig>): Promise<string> {
   const creds = resolveMerchantServiceAccount(stored);
   if (!creds.clientEmail || !creds.privateKey) {
-    throw new Error("Compte de service Google introuvable (clientEmail / privateKey).");
+    throw new Error(
+      "Variables serveur GOOGLE_MERCHANT_CLIENT_EMAIL et GOOGLE_MERCHANT_PRIVATE_KEY non configurées."
+    );
   }
   const nowSec = Math.floor(Date.now() / 1000);
   if (
@@ -142,9 +138,16 @@ export async function getMerchantAccessToken(stored?: Partial<MerchantCredential
     headers: { "Content-Type": "application/x-www-form-urlencoded" },
     body: body.toString(),
   });
-  const data = (await res.json().catch(() => ({}))) as { access_token?: string; expires_in?: number; error_description?: string; error?: string };
+  const data = (await res.json().catch(() => ({}))) as {
+    access_token?: string;
+    expires_in?: number;
+    error_description?: string;
+    error?: string;
+  };
   if (!res.ok || !data.access_token) {
-    throw new Error(`OAuth2 Google Merchant refusé (HTTP ${res.status}): ${data.error_description || data.error || "erreur inconnue"}`);
+    throw new Error(
+      `OAuth2 Google Merchant refusé (HTTP ${res.status}): ${data.error_description || data.error || "erreur inconnue"}`
+    );
   }
 
   cachedToken = {
@@ -219,7 +222,15 @@ export async function registerGcpProjectWithMerchant(
   }
 }
 
-function buildProductInputPayload(sku: SkuPricingConfig) {
+/**
+ * Construit le corps `ProductInput` strictement conforme à Google Merchant API v1 (`products_v1`) :
+ * - Aucun champ `channel` de niveau racine (supprimé en v1)
+ * - `productAttributes` (et non `attributes` qui appartenait à v1beta)
+ * - Identifiant produit v1 : `fr~FR~{offerId}`
+ * - 4 pays cibles du catalogue (« VOSEKKO - Catalogue API ») : FR, BE, LU, CH
+ * - Diffusion sur les fiches gratuites uniquement (`includedDestinations: ["FREE_LISTINGS"]`)
+ */
+export function buildProductInputPayload(sku: SkuPricingConfig) {
   const isNfc = sku.id === "porte_clef_nfc";
   const variantParam = isNfc ? "nfc" : "qr";
   const offerId = isNfc ? "vosekko-porte-cle-qr-nfc" : "vosekko-porte-cle-qr";
@@ -239,7 +250,6 @@ function buildProductInputPayload(sku: SkuPricingConfig) {
   if (sale && sale.enabled && sale.value > 0 && sale.startsAt && sale.endsAt) {
     const startMs = Date.parse(sale.startsAt);
     const endMs = Date.parse(sale.endsAt);
-    // Envoyer salePrice + salePriceEffectiveDate si la promotion est active ou programmée dans le futur
     if (!Number.isNaN(startMs) && !Number.isNaN(endMs) && endMs > startMs && endMs > Date.now()) {
       const candidateCents = computeSalePriceCents(sku.basePriceCents, sale);
       if (candidateCents < sku.basePriceCents) {
@@ -259,21 +269,18 @@ function buildProductInputPayload(sku: SkuPricingConfig) {
     }
   }
 
-  // Le catalogue Google Merchant Center (« VOSEKKO - Catalogue API ») est configuré pour
-  // France, Belgique, Luxembourg et Suisse, avec les fiches gratuites uniquement (FREE_LISTINGS).
-  // Monaco reste une destination de livraison du site mais n'est pas incluse dans ce catalogue Merchant.
   const merchantShippingCountries = ["FR", "BE", "LU", "CH"];
 
   return {
     offerId,
+    productKey: `fr~FR~${offerId}`,
     salePriceSentCents,
     saleEffectivePeriod,
     body: {
-      channel: "ONLINE",
       offerId,
       contentLanguage: "fr",
       feedLabel: "FR",
-      attributes: {
+      productAttributes: {
         title,
         description,
         link: `${SITE_URL}/produit?variant=${variantParam}`,
@@ -281,8 +288,6 @@ function buildProductInputPayload(sku: SkuPricingConfig) {
         availability: "IN_STOCK",
         condition: "NEW",
         brand: "VOSEKKO",
-        // Produit artisanal gravé sur mesure sans code-barres GTIN ni MPN fabricant :
-        // conformément aux règles Google Merchant Center, identifierExists = false et aucun GTIN/MPN inventé.
         identifierExists: false,
         itemGroupId: "vosekko-porte-cle-bois",
         material: "Bois",
@@ -307,88 +312,138 @@ function buildProductInputPayload(sku: SkuPricingConfig) {
 }
 
 /**
- * Interroge la ressource traitée `accounts/{account}/products/{product}` dans Merchant API v1
- * pour distinguer : transmis -> traité -> approuvé / diffusé / refusé.
+ * Interroge la ressource traitée `accounts/{account}/products/fr~FR~{offerId}` dans Merchant API v1.
+ * - Seul un HTTP 404 (le produit vient d'être envoyé dans `productInputs` et Google ne l'a pas encore compilé dans `products`)
+ *   correspond à l'état `"transmitted"`.
+ * - Toute erreur d'authentification/autorisation ou serveur (HTTP 401, 403, 500, etc.) renvoie explicitement `"error"`.
+ * - Distingue `"approved"` (aucun pays refusé ni en attente, mais diffusion `FREE_LISTINGS` non active ou partielle)
+ *   de `"live"` (diffusé et approuvé sur `FREE_LISTINGS` pour l'ensemble des 4 pays cibles `FR`, `BE`, `LU`, `CH`).
  */
 export async function inspectMerchantProductStatus(
   offerId: string,
   stored?: Partial<MerchantCredentialsConfig>
 ): Promise<{
   lifecycleState: MerchantItemLifecycleState;
+  httpStatus: number;
   reportingContexts: Array<{ context: string; state: string }>;
   itemIssues: Array<{ code: string; severity: string; description: string }>;
+  errorMessage?: string;
 }> {
   const creds = resolveMerchantServiceAccount(stored);
   if (!creds.configured) {
-    return { lifecycleState: "not_configured", reportingContexts: [], itemIssues: [] };
+    return { lifecycleState: "not_configured", httpStatus: 0, reportingContexts: [], itemIssues: [] };
   }
-  const token = await getMerchantAccessToken(stored);
-  const productKey = `online~fr~FR~${offerId}`;
-  const url = `${MERCHANT_BASE}/products/v1/accounts/${encodeURIComponent(creds.accountId)}/products/${encodeURIComponent(productKey)}`;
-  const { status, ok, json } = await fetchWithRetry(
-    url,
-    {
-      method: "GET",
-      headers: { Authorization: `Bearer ${token}` },
-    },
-    2
-  );
-  if (status === 404 || !ok) {
-    return { lifecycleState: "transmitted", reportingContexts: [], itemIssues: [] };
-  }
+  try {
+    const token = await getMerchantAccessToken(stored);
+    const productKey = `fr~FR~${offerId}`;
+    const url = `${MERCHANT_BASE}/products/v1/accounts/${encodeURIComponent(creds.accountId)}/products/${encodeURIComponent(productKey)}`;
+    const { status, ok, json, rawText } = await fetchWithRetry(
+      url,
+      {
+        method: "GET",
+        headers: { Authorization: `Bearer ${token}` },
+      },
+      2
+    );
 
-  const productStatus = (json.productStatus ?? {}) as Record<string, unknown>;
-  const destStatuses = Array.isArray(productStatus.destinationStatuses)
-    ? (productStatus.destinationStatuses as Array<Record<string, unknown>>)
-    : [];
-  const rawIssues = Array.isArray(productStatus.itemLevelIssues)
-    ? (productStatus.itemLevelIssues as Array<Record<string, unknown>>)
-    : [];
-
-  const reportingContexts: Array<{ context: string; state: string }> = [];
-  let hasApproved = false;
-  let hasDisapproved = false;
-  let hasPending = false;
-
-  for (const d of destStatuses) {
-    const ctx = String(d.reportingContext ?? "FREE_LISTINGS");
-    const approved = Array.isArray(d.approvedCountries) ? d.approvedCountries : [];
-    const pending = Array.isArray(d.pendingCountries) ? d.pendingCountries : [];
-    const disapproved = Array.isArray(d.disapprovedCountries) ? d.disapprovedCountries : [];
-    if (disapproved.length > 0) {
-      hasDisapproved = true;
-      reportingContexts.push({ context: ctx, state: `disapproved (${disapproved.join(",")})` });
-    } else if (approved.length > 0) {
-      hasApproved = true;
-      reportingContexts.push({ context: ctx, state: `approved (${approved.join(",")})` });
-    } else if (pending.length > 0) {
-      hasPending = true;
-      reportingContexts.push({ context: ctx, state: `pending (${pending.join(",")})` });
+    if (status === 404) {
+      return {
+        lifecycleState: "transmitted",
+        httpStatus: 404,
+        reportingContexts: [],
+        itemIssues: [],
+      };
     }
+
+    if (!ok) {
+      return {
+        lifecycleState: "error",
+        httpStatus: status,
+        reportingContexts: [],
+        itemIssues: [],
+        errorMessage: `Erreur lecture produit Merchant (HTTP ${status}): ${rawText.slice(0, 220)}`,
+      };
+    }
+
+    const productStatus = (json.productStatus ?? {}) as Record<string, unknown>;
+    const destStatuses = Array.isArray(productStatus.destinationStatuses)
+      ? (productStatus.destinationStatuses as Array<Record<string, unknown>>)
+      : [];
+    const rawIssues = Array.isArray(productStatus.itemLevelIssues)
+      ? (productStatus.itemLevelIssues as Array<Record<string, unknown>>)
+      : [];
+
+    const reportingContexts: Array<{ context: string; state: string }> = [];
+    let hasApproved = false;
+    let hasDisapproved = false;
+    let hasPending = false;
+    const freeListingApprovedCountries = new Set<string>();
+
+    for (const d of destStatuses) {
+      const ctx = String(d.reportingContext ?? "FREE_LISTINGS");
+      const approved = Array.isArray(d.approvedCountries) ? d.approvedCountries.map(String) : [];
+      const pending = Array.isArray(d.pendingCountries) ? d.pendingCountries.map(String) : [];
+      const disapproved = Array.isArray(d.disapprovedCountries) ? d.disapprovedCountries.map(String) : [];
+
+      if (ctx === "FREE_LISTINGS") {
+        approved.forEach((c) => freeListingApprovedCountries.add(c));
+      }
+
+      if (disapproved.length > 0) {
+        hasDisapproved = true;
+        reportingContexts.push({ context: ctx, state: `disapproved (${disapproved.join(",")})` });
+      } else if (approved.length > 0 && pending.length > 0) {
+        hasApproved = true;
+        hasPending = true;
+        reportingContexts.push({
+          context: ctx,
+          state: `approved (${approved.join(",")}) / pending (${pending.join(",")})`,
+        });
+      } else if (approved.length > 0) {
+        hasApproved = true;
+        reportingContexts.push({ context: ctx, state: `approved (${approved.join(",")})` });
+      } else if (pending.length > 0) {
+        hasPending = true;
+        reportingContexts.push({ context: ctx, state: `pending (${pending.join(",")})` });
+      }
+    }
+
+    const itemIssues = rawIssues.map((iss) => ({
+      code: String(iss.code ?? ""),
+      severity: String(iss.severity ?? ""),
+      description: String(iss.description ?? iss.detail ?? ""),
+    }));
+
+    const targetCountries = ["FR", "BE", "LU", "CH"];
+    const allTargetsLiveOnFreeListings =
+      targetCountries.every((c) => freeListingApprovedCountries.has(c)) && !hasPending;
+
+    let lifecycleState: MerchantItemLifecycleState = "processed";
+    if (hasDisapproved) {
+      lifecycleState = "disapproved";
+    } else if (allTargetsLiveOnFreeListings) {
+      lifecycleState = "live";
+    } else if (hasApproved) {
+      lifecycleState = "approved";
+    } else if (hasPending) {
+      lifecycleState = "processed";
+    }
+
+    return {
+      lifecycleState,
+      httpStatus: status,
+      reportingContexts,
+      itemIssues,
+    };
+  } catch (err) {
+    return {
+      lifecycleState: "error",
+      httpStatus: 0,
+      reportingContexts: [],
+      itemIssues: [],
+      errorMessage: (err as Error).message,
+    };
   }
-
-  const itemIssues = rawIssues.map((iss) => ({
-    code: String(iss.code ?? ""),
-    severity: String(iss.severity ?? ""),
-    description: String(iss.description ?? iss.detail ?? ""),
-  }));
-
-  // Distinction explicite des 5 états Merchant API v1 :
-  // - transmitted : envoyé à productInputs:insert, pas encore dans products
-  // - processed   : présent dans products, en cours de revue (pendingCountries)
-  // - approved    : approuvé mais pas sur FREE_LISTINGS ou sans diffusion active
-  // - live        : approuvé et diffusé sur FREE_LISTINGS
-  // - disapproved : refusé sur au moins un pays cible
-  let lifecycleState: MerchantItemLifecycleState = "processed";
-  const isLiveOnFreeListings = reportingContexts.some(
-    (c) => (c.context === "FREE_LISTINGS" || c.context === "FREE_LOCAL_LISTINGS") && c.state.startsWith("approved")
-  );
-  if (hasDisapproved) lifecycleState = "disapproved";
-  else if (isLiveOnFreeListings) lifecycleState = "live";
-  else if (hasApproved) lifecycleState = "approved";
-  else if (hasPending) lifecycleState = "processed";
-
-  return { lifecycleState, reportingContexts, itemIssues };
 }
 
 export async function syncProductSkuToMerchant(
@@ -404,14 +459,14 @@ export async function syncProductSkuToMerchant(
     return {
       skuId,
       offerId: built.offerId,
-      productName: `accounts/${creds.accountId || "non-configuré"}/products/online~fr~FR~${built.offerId}`,
+      productName: `accounts/${creds.accountId}/products/${built.productKey}`,
       lifecycleState: "not_configured",
       httpStatus: 0,
       priceSentCents: sku.basePriceCents,
       salePriceSentCents: built.salePriceSentCents,
       saleEffectivePeriod: built.saleEffectivePeriod,
       errorMessage:
-        "Identifiants Google Merchant Center (Account ID / Data Source ID) en attente de configuration.",
+        "Clé de compte de service Google Merchant (GOOGLE_MERCHANT_CLIENT_EMAIL / GOOGLE_MERCHANT_PRIVATE_KEY) en attente dans les variables d'environnement serveur.",
       syncedAt: nowIso,
     };
   }
@@ -438,7 +493,7 @@ export async function syncProductSkuToMerchant(
       return {
         skuId,
         offerId: built.offerId,
-        productName: String(json.name ?? `accounts/${creds.accountId}/productInputs/${built.offerId}`),
+        productName: String(json.name ?? `accounts/${creds.accountId}/productInputs/${built.productKey}`),
         lifecycleState: "error",
         httpStatus: status,
         priceSentCents: sku.basePriceCents,
@@ -449,30 +504,32 @@ export async function syncProductSkuToMerchant(
       };
     }
 
-    const inspected = await inspectMerchantProductStatus(built.offerId, stored).catch(() => ({
-      lifecycleState: "transmitted" as MerchantItemLifecycleState,
-      reportingContexts: [],
-      itemIssues: [],
-    }));
+    const inspected = await inspectMerchantProductStatus(built.offerId, stored);
+    // Si `productInputs:insert` a réussi (200 OK) mais que l'inspection immédiate renvoie 404, l'état est `"transmitted"`.
+    // Si l'inspection renvoie une erreur d'API (401/403/500), on conserve `"error"` et son message.
+    const finalLifecycle = inspected.lifecycleState;
 
     return {
       skuId,
       offerId: built.offerId,
-      productName: String(json.product ?? json.name ?? `accounts/${creds.accountId}/products/online~fr~FR~${built.offerId}`),
-      lifecycleState: inspected.lifecycleState,
+      productName: String(
+        json.product ?? json.name ?? `accounts/${creds.accountId}/products/${built.productKey}`
+      ),
+      lifecycleState: finalLifecycle,
       httpStatus: status,
       priceSentCents: sku.basePriceCents,
       salePriceSentCents: built.salePriceSentCents,
       saleEffectivePeriod: built.saleEffectivePeriod,
       reportingContexts: inspected.reportingContexts,
       itemIssues: inspected.itemIssues,
+      ...(inspected.errorMessage ? { errorMessage: inspected.errorMessage } : {}),
       syncedAt: nowIso,
     };
   } catch (err) {
     return {
       skuId,
       offerId: built.offerId,
-      productName: `accounts/${creds.accountId}/products/online~fr~FR~${built.offerId}`,
+      productName: `accounts/${creds.accountId}/products/${built.productKey}`,
       lifecycleState: "error",
       httpStatus: 0,
       priceSentCents: sku.basePriceCents,
@@ -487,7 +544,8 @@ export async function syncProductSkuToMerchant(
 /**
  * Synchronise un code promotionnel PUBLIC avec Google Merchant Promotions API v1 :
  * POST https://merchantapi.googleapis.com/promotions/v1/accounts/{account}/promotions:insert
- * Les coupons individuels à usage unique (single_use) sont strictement exclus.
+ * - Inclut tous les champs requis par Promotions API v1 (`promotionDestinations: ["FREE_LISTINGS"]`, `promotionUrl`, `longTitle`, `couponValueType`, `offerType`, `productApplicability`, `promotionEffectiveTimePeriod`).
+ * - Si la promotion est désactivée (`promo.active === false`), répercute immédiatement la désactivation auprès de Google en clôturant `promotionEffectiveTimePeriod.endTime` à l'instant courant.
  */
 export async function syncPublicPromoToMerchant(
   promo: PromoCodeDoc,
@@ -509,7 +567,7 @@ export async function syncPublicPromoToMerchant(
       status: "not_synced",
       httpStatus: 0,
       promotionId,
-      message: "GOOGLE_MERCHANT_PROMOTION_DATA_SOURCE_ID non configuré.",
+      message: "GOOGLE_MERCHANT_PROMOTION_DATA_SOURCE_ID ou clé serveur Merchant non configuré.",
     };
   }
 
@@ -525,6 +583,13 @@ export async function syncPublicPromoToMerchant(
       ? `-${promo.value}% sur votre porte-clé audio personnalisé VOSEKKO (code ${promo.code})`
       : `-${(promo.value / 100).toFixed(2).replace(".", ",")} € sur votre porte-clé audio personnalisé VOSEKKO (code ${promo.code})`;
 
+    const nowMs = Date.now();
+    const startMs = Date.parse(promo.startsAt);
+    // Si l'administrateur désactive le code promo, on force `endTime` à maintenant pour interrompre immédiatement sa diffusion sur Google.
+    const effectiveEndIso = promo.active
+      ? new Date(promo.endsAt).toISOString()
+      : new Date(Math.max(startMs + 1000, nowMs)).toISOString();
+
     const body = {
       dataSource,
       promotion: {
@@ -538,6 +603,8 @@ export async function syncPublicPromoToMerchant(
           genericRedemptionCode: promo.code,
           longTitle: (promo.longTitle || defaultTitle).slice(0, 60),
           couponValueType: isPercent ? "PERCENT_OFF" : "MONEY_OFF",
+          promotionDestinations: ["FREE_LISTINGS"],
+          promotionUrl: `${SITE_URL}/produit`,
           ...(isPercent
             ? { percentOff: String(Math.round(promo.value)) }
             : {
@@ -555,8 +622,8 @@ export async function syncPublicPromoToMerchant(
               }
             : {}),
           promotionEffectiveTimePeriod: {
-            startTime: new Date(promo.startsAt).toISOString(),
-            endTime: new Date(promo.endsAt).toISOString(),
+            startTime: new Date(startMs).toISOString(),
+            endTime: effectiveEndIso,
           },
         },
       },
@@ -577,6 +644,15 @@ export async function syncPublicPromoToMerchant(
         httpStatus: status,
         promotionId,
         message: `HTTP ${status}: ${rawText.slice(0, 240)}`,
+      };
+    }
+
+    if (!promo.active) {
+      return {
+        status: "processed",
+        httpStatus: status,
+        promotionId,
+        message: "Désactivation répercutée auprès de Google Merchant Promotions.",
       };
     }
 

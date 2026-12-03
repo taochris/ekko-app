@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getExpectedCronSecret, verifyAdminRequest } from "../../../lib/adminAuth";
+import { isCronSecretConfigured, verifyAdminRequest } from "../../../lib/adminAuth";
 import { getAdminFirestore } from "../../../lib/firebaseAdmin";
 import {
   getPricingConfigDoc,
@@ -68,7 +68,7 @@ export async function GET(req: NextRequest) {
       clientEmail: resolvedCreds.clientEmail,
       hasPrivateKey: Boolean(resolvedCreds.privateKey),
       gcpRegisteredAt: storedCreds.gcpRegisteredAt ?? null,
-      cronSecretPreview: getExpectedCronSecret(),
+      cronSecretConfigured: isCronSecretConfigured(),
     },
   });
 }

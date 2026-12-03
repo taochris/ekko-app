@@ -64,13 +64,16 @@ export async function GET(req: NextRequest) {
         shipped: Boolean(x.shipped),
         shippedAt: x.shippedAt ? toIso(x.shippedAt) : null,
         shortUrl: shortQrUrl(d.id),
+        isTestOrder: Boolean(x.isTestOrder),
       };
     })
     .filter(
       (o) =>
         (o.status === "paid" || o.status === "ready" || o.status === "processing" || o.status === "paid_awaiting_selection") &&
+        !o.isTestOrder &&
         o.uid !== "P2zXABb32JWGnOT0TZicWLL35lk2" &&
-        o.customerEmail.trim().toLowerCase() !== "taochris66@hotmail.fr"
+        o.customerEmail.trim().toLowerCase() !== "taochris66@hotmail.fr" &&
+        o.customerEmail.trim().toLowerCase() !== "vosekko@outlook.com"
     )
     .sort((a, b) => (b.paidAt || b.createdAt).localeCompare(a.paidAt || a.createdAt));
 

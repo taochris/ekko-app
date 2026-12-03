@@ -79,6 +79,7 @@ export interface Capsule {
   error?: string;
   smartSearchEnabled?: boolean;
   advancePayment?: boolean;
+  isTestOrder?: boolean;
   billedAmountCents?: number;
   promoCode?: string;
   discountCents?: number;
@@ -179,6 +180,7 @@ export async function getCapsule(id: string): Promise<Capsule | null> {
     error: raw.error,
     smartSearchEnabled: raw.smartSearchEnabled === true,
     advancePayment: raw.advancePayment === true,
+    isTestOrder: raw.isTestOrder === true,
     billedAmountCents: typeof raw.billedAmountCents === "number" ? raw.billedAmountCents : undefined,
     promoCode: typeof raw.promoCode === "string" ? raw.promoCode : undefined,
     discountCents: typeof raw.discountCents === "number" ? raw.discountCents : undefined,

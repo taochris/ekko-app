@@ -131,6 +131,16 @@ export async function POST(req: NextRequest) {
       console.error("[stripe/webhook] capsuleId absent du metadata");
       return NextResponse.json({ received: true });
     }
+
+    // Vérifier explicitement que le paiement Stripe est bien réglé (`payment_status === "paid"`)
+    // avant de valider la commande ou de consommer définitivement un coupon promotionnel.
+    if (session.payment_status !== "paid") {
+      console.warn(
+        `[stripe/webhook] checkout.session.completed reçu avec payment_status="${session.payment_status}" (non payé) pour capsule ${capsuleId}`
+      );
+      return NextResponse.json({ received: true, awaitingPayment: true });
+    }
+
     const isPorteClef = session.metadata?.productType === "porteClef";
     const origin = process.env.NEXT_PUBLIC_BASE_URL ?? `https://${req.headers.get("host")}`;
 

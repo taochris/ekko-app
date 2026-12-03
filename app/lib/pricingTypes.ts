@@ -272,6 +272,36 @@ export function formatUtcIsoToParisLocalInput(iso?: string | null): string {
   return `${parts.year}-${parts.month}-${parts.day}T${parts.hour}:${parts.minute}`;
 }
 
+export function splitOrderLineAmounts(
+  baseProductCents: number,
+  smartOptionCents: number,
+  discountCents: number
+): { mainLineCents: number; smartLineCents: number; finalTotalCents: number } {
+  const subtotal = Math.max(50, Math.round(baseProductCents) + Math.round(smartOptionCents));
+  const cleanDiscount = Math.min(Math.max(0, Math.round(discountCents)), Math.max(0, subtotal - 50));
+  const finalTotalCents = subtotal - cleanDiscount;
+
+  if (smartOptionCents <= 0) {
+    return {
+      mainLineCents: finalTotalCents,
+      smartLineCents: 0,
+      finalTotalCents,
+    };
+  }
+
+  const maxMainReduction = Math.max(0, Math.round(baseProductCents) - 50);
+  const mainReduction = Math.min(cleanDiscount, maxMainReduction);
+  const remainingReduction = cleanDiscount - mainReduction;
+  const mainLineCents = Math.round(baseProductCents) - mainReduction;
+  const smartLineCents = Math.max(0, Math.round(smartOptionCents) - remainingReduction);
+
+  return {
+    mainLineCents,
+    smartLineCents,
+    finalTotalCents: mainLineCents + smartLineCents,
+  };
+}
+
 export function buildDefaultPublicPricingSnapshot(now = new Date()): PublicPricingSnapshot {
   const skus = {} as Record<SkuId, ResolvedSkuPrice>;
   (Object.keys(DEFAULT_SKUS) as SkuId[]).forEach((id) => {

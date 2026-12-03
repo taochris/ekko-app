@@ -1,10 +1,15 @@
 import { NextRequest, NextResponse } from "next/server";
 import Stripe from "stripe";
+import { verifyAdminRequest } from "../../../lib/adminAuth";
 import { createCapsule, updateCapsule } from "../../../lib/capsules";
 import {
-  getPublicPricingSnapshot,
+  attachSessionToPromoReservation,
+  getPublicPricingSnapshotStrict,
+  releasePromoReservationTransaction,
   reservePromoCodeTransaction,
+  validatePromoCodeForOrder,
 } from "../../../lib/pricing";
+import { splitOrderLineAmounts } from "../../../lib/pricingTypes";
 
 export const runtime = "nodejs";
 
@@ -31,6 +36,7 @@ export async function POST(req: NextRequest) {
       promoCode,
       expectedTotalCents,
     } = await req.json();
+
     const origin = req.headers.get("origin") ?? process.env.NEXT_PUBLIC_BASE_URL ?? "http://localhost:3000";
     const isPorteClef = product === "porteClef";
     const withNfc = isPorteClef && nfcEnabled === true;
@@ -39,14 +45,27 @@ export async function POST(req: NextRequest) {
     const validStorage = storage === 100 ? 100 : storage === 200 ? 200 : 0;
     const safeUploadId = typeof uploadId === "string" && /^[a-zA-Z0-9_-]{1,64}$/.test(uploadId) ? uploadId : "";
     const safeEngraveName = typeof engraveName === "string" ? engraveName.trim().slice(0, 20) : "";
-    if (isPorteClef) console.log(`[checkout] engravingFont reçu="${engravingFont}" engraveName="${safeEngraveName}"`);
 
-    // 0. Calculer les tarifs effectifs côté serveur depuis Firestore (source unique de vérité)
-    const pricingSnapshot = await getPublicPricingSnapshot();
+    // 0. Lire les tarifs effectifs côté serveur depuis Firestore en mode strict :
+    // si Firestore est indisponible pendant un paiement, refuser la transaction (HTTP 503) plutôt que de facturer un tarif par défaut potentiellement erroné.
+    let pricingSnapshot;
+    try {
+      pricingSnapshot = await getPublicPricingSnapshotStrict();
+    } catch (err) {
+      console.error("[checkout] Firestore indisponible pour la lecture des tarifs:", err);
+      return NextResponse.json(
+        {
+          error:
+            "Le service de tarification est temporairement indisponible. Veuillez réessayer dans quelques secondes.",
+        },
+        { status: 503 }
+      );
+    }
+
     const baseProductCents = isPorteClef
-      ? (withNfc
-          ? pricingSnapshot.skus.porte_clef_nfc.effectivePriceCents
-          : pricingSnapshot.skus.porte_clef_qr.effectivePriceCents)
+      ? withNfc
+        ? pricingSnapshot.skus.porte_clef_nfc.effectivePriceCents
+        : pricingSnapshot.skus.porte_clef_qr.effectivePriceCents
       : validStorage === 100
         ? pricingSnapshot.skus.numerique_1an.effectivePriceCents
         : validStorage === 200
@@ -57,9 +76,45 @@ export async function POST(req: NextRequest) {
       : 0;
     const subtotalCents = baseProductCents + smartOptionCents;
 
-    // 1. Créer la capsule Firestore en statut "pending"
+    // 0b. Vérifier si la requête demande le contournement administrateur :
+    // exige impérativement un Firebase ID Token administrateur vérifié côté serveur (`verifyAdminRequest`).
+    // Ne fait jamais confiance au seul champ `uid` du body.
+    let isVerifiedAdminBypass = false;
+    let verifiedAdminUid = "";
+    if (devBypass === true) {
+      const adminCheck = await verifyAdminRequest(req);
+      if (!adminCheck.ok) {
+        return NextResponse.json(
+          {
+            error:
+              "Authentification administrateur Firebase valide requise pour utiliser le mode test sans paiement.",
+          },
+          { status: 403 }
+        );
+      }
+      isVerifiedAdminBypass = true;
+      verifiedAdminUid = adminCheck.uid ?? String(uid || "admin");
+    }
+
+    // 1. Si un code promo est fourni lors d'un test administrateur, le valider en lecture seule SANS réserver ni consommer le coupon client
+    let previewDiscountCents = 0;
+    let appliedCode = "";
+    if (typeof promoCode === "string" && promoCode.trim() && isVerifiedAdminBypass) {
+      const checkPromo = await validatePromoCodeForOrder({
+        codeRaw: promoCode,
+        productType: isPorteClef ? "porteClef" : "numerique",
+        subtotalCents,
+      });
+      if (!checkPromo.valid) {
+        return NextResponse.json({ error: checkPromo.error || "Code promotionnel invalide." }, { status: 400 });
+      }
+      previewDiscountCents = checkPromo.discountCents;
+      appliedCode = checkPromo.code;
+    }
+
+    // 2. Créer la capsule Firestore en statut "pending"
     const capsuleId = await createCapsule({
-      uid: uid || "anonymous",
+      uid: isVerifiedAdminBypass ? verifiedAdminUid : uid || "anonymous",
       theme: theme || "deuil",
       accentColor: accentColor || "#c9a96e",
       storageOption: isPorteClef ? 200 : validStorage,
@@ -68,34 +123,57 @@ export async function POST(req: NextRequest) {
       smartSearchEnabled: withSmartSearch,
       advancePayment: isAdvancePayment,
       ...(manifest ? { manifest } : {}),
-      ...(isPorteClef ? { engraveName: safeEngraveName, format, material: material || "bois", engravingFont: engravingFont || "Georgia, serif", nfcEnabled: withNfc } : {}),
+      ...(isPorteClef
+        ? {
+            engraveName: safeEngraveName,
+            format,
+            material: material || "bois",
+            engravingFont: engravingFont || "Georgia, serif",
+            nfcEnabled: withNfc,
+          }
+        : {}),
       customerEmail: email || "",
     });
 
-    // 1b. Si un code promo / coupon unique est fourni, le valider et créer une réservation temporaire atomique (35 min)
-    // Le coupon ne sera consommé définitivement qu'après confirmation du paiement Stripe, et sera libéré si le client abandonne.
-    let discountCents = 0;
-    let appliedCode = "";
-    if (typeof promoCode === "string" && promoCode.trim()) {
-      const promoRes = await reservePromoCodeTransaction({
-        codeRaw: promoCode,
-        productType: isPorteClef ? "porteClef" : "numerique",
-        subtotalCents,
-        capsuleId,
-        customerEmail: email || "",
-      });
-      discountCents = promoRes.discountCents;
-      appliedCode = promoRes.code;
+    // 3. Pour un client réel : réserver temporairement le coupon de façon transactionnelle
+    let discountCents = previewDiscountCents;
+    let couponReserved = false;
+    if (typeof promoCode === "string" && promoCode.trim() && !isVerifiedAdminBypass) {
+      try {
+        const promoRes = await reservePromoCodeTransaction({
+          codeRaw: promoCode,
+          productType: isPorteClef ? "porteClef" : "numerique",
+          subtotalCents,
+          capsuleId,
+          customerEmail: email || "",
+        });
+        discountCents = promoRes.discountCents;
+        appliedCode = promoRes.code;
+        couponReserved = true;
+      } catch (promoErr) {
+        return NextResponse.json(
+          { error: (promoErr as Error).message || "Code promotionnel invalide." },
+          { status: 400 }
+        );
+      }
     }
 
-    const finalTotalCents = Math.max(50, subtotalCents - discountCents);
+    const { mainLineCents, smartLineCents, finalTotalCents } = splitOrderLineAmounts(
+      baseProductCents,
+      smartOptionCents,
+      discountCents
+    );
 
-    // Garantir une cohérence stricte entre le prix présenté au client et celui facturé par Stripe
+    // 4. Garantir une cohérence stricte entre le prix présenté au client et celui facturé par Stripe.
+    // Si un écart est détecté (HTTP 409), libérer IMMÉDIATEMENT la réservation du coupon.
     if (
       typeof expectedTotalCents === "number" &&
       Number.isFinite(expectedTotalCents) &&
       Math.round(expectedTotalCents) !== finalTotalCents
     ) {
+      if (couponReserved && appliedCode) {
+        await releasePromoReservationTransaction({ codeRaw: appliedCode, capsuleId }).catch(() => {});
+      }
       return NextResponse.json(
         {
           error:
@@ -108,29 +186,28 @@ export async function POST(req: NextRequest) {
 
     await updateCapsule(capsuleId, {
       billedAmountCents: finalTotalCents,
+      ...(isVerifiedAdminBypass ? { isTestOrder: true } : {}),
       ...(appliedCode ? { promoCode: appliedCode, discountCents } : {}),
     } as Record<string, unknown>);
 
-    // ── Bypass dev : pas de Stripe si c'est le compte dev (ou mode development local) ──
-    const devUid = process.env.NEXT_PUBLIC_DEV_UID;
-    const isAllowedDevBypass =
-      devBypass &&
-      (process.env.NODE_ENV === "development" ||
-        process.env.NEXT_PUBLIC_DEV_BYPASS === "true" ||
-        (!!devUid && uid === devUid));
-    if (isAllowedDevBypass) {
-      await fetch(`${origin}/api/capsules/${capsuleId}/dev-claim`, { method: "POST" });
-      return NextResponse.json({ capsuleId });
+    // 5. Contournement Stripe pour l'administrateur authentifié :
+    // déclenche dev-claim en transmettant l'en-tête Authorization Bearer vérifié, sans consommer les coupons clients.
+    if (isVerifiedAdminBypass) {
+      const authHeader = req.headers.get("authorization") ?? "";
+      await fetch(`${origin}/api/capsules/${capsuleId}/dev-claim`, {
+        method: "POST",
+        headers: authHeader ? { Authorization: authHeader } : {},
+      });
+      return NextResponse.json({ capsuleId, isTestOrder: true });
     }
 
+    // 6. Création de la session Stripe Checkout avec égalité stricte `sum(lineItems) === finalTotalCents`
+    // et libération immédiate du coupon si l'appel Stripe échoue.
     const stripe = new Stripe(process.env.STRIPE_SECRET_KEY!, {
       apiVersion: "2026-03-25.dahlia",
     });
 
-    // 2. Session Stripe avec capsuleId en metadata (consommé par le webhook)
-    // Si une remise par code est appliquée, elle est déduite de la ligne principale (avec l'option IA séparée le cas échéant)
-    const mainLineCents = Math.max(50, baseProductCents - discountCents);
-    const lineItem = isPorteClef
+    const lineItem: Stripe.Checkout.SessionCreateParams.LineItem = isPorteClef
       ? {
           price_data: {
             currency: "eur",
@@ -163,55 +240,81 @@ export async function POST(req: NextRequest) {
         };
 
     const lineItems: Stripe.Checkout.SessionCreateParams.LineItem[] = [lineItem];
-    if (withSmartSearch) {
+    if (withSmartSearch && smartLineCents > 0) {
       lineItems.push({
         price_data: {
           currency: "eur",
-          unit_amount: smartOptionCents,
+          unit_amount: smartLineCents,
           product_data: {
             name: "Option Souvenirs intelligents",
-            description: "Recherche intelligente par le sens (EmbeddingGemma 2) · Marque-pages personnalisés dans le lecteur",
+            description:
+              "Recherche intelligente par le sens (EmbeddingGemma 2) · Marque-pages personnalisés dans le lecteur",
           },
         },
         quantity: 1,
       });
     }
 
-    const session = await stripe.checkout.sessions.create({
-      mode: "payment",
-      payment_method_types: ["card"],
-      line_items: lineItems,
-      // Expiration de la session Stripe à 30 minutes (minimum autorisé par Stripe Checkout) :
-      // déclenche `checkout.session.expired` et libère immédiatement tout coupon réservé en cas d'abandon.
-      expires_at: Math.floor(Date.now() / 1000) + 30 * 60,
-      metadata: {
+    let session: Stripe.Checkout.Session;
+    try {
+      session = await stripe.checkout.sessions.create({
+        mode: "payment",
+        payment_method_types: ["card"],
+        line_items: lineItems,
+        expires_at: Math.floor(Date.now() / 1000) + 30 * 60,
+        metadata: {
+          capsuleId,
+          customerEmail: email || "",
+          productType: isPorteClef ? "porteClef" : "numerique",
+          smartSearchEnabled: String(withSmartSearch),
+          advancePayment: String(isAdvancePayment),
+          billedAmountCents: String(finalTotalCents),
+          ...(appliedCode ? { promoCode: appliedCode, discountCents: String(discountCents) } : {}),
+          ...(isPorteClef
+            ? {
+                engraveName: safeEngraveName || "",
+                format: format || "",
+                engravingFont: engravingFont || "Georgia, serif",
+                nfcEnabled: String(withNfc),
+              }
+            : {}),
+        },
+        ...(isPorteClef
+          ? {
+              shipping_address_collection: { allowed_countries: ["FR", "BE", "CH", "LU", "MC"] },
+              phone_number_collection: { enabled: true },
+            }
+          : {}),
+        ...(email ? { customer_email: email } : {}),
+        ...(email ? { payment_intent_data: { receipt_email: email } } : {}),
+        success_url: isAdvancePayment
+          ? `${origin}/capsule/${capsuleId}?session_id={CHECKOUT_SESSION_ID}&mode=select`
+          : `${origin}/capsule/${capsuleId}?session_id={CHECKOUT_SESSION_ID}`,
+        cancel_url: isPorteClef
+          ? `${origin}/theme-porteClef/${theme ?? "deuil"}?payment=cancel`
+          : `${origin}/theme/${theme ?? "deuil"}?payment=cancel`,
+        locale: "fr",
+      });
+    } catch (stripeErr) {
+      if (couponReserved && appliedCode) {
+        await releasePromoReservationTransaction({ codeRaw: appliedCode, capsuleId }).catch(() => {});
+      }
+      throw stripeErr;
+    }
+
+    // 7. Associer la réservation du coupon et la capsule au véritable identifiant de session Stripe (`session.id`)
+    await updateCapsule(capsuleId, { sessionId: session.id }).catch(() => {});
+    if (couponReserved && appliedCode) {
+      await attachSessionToPromoReservation({
+        codeRaw: appliedCode,
         capsuleId,
-        customerEmail: email || "",
-        productType: isPorteClef ? "porteClef" : "numerique",
-        smartSearchEnabled: String(withSmartSearch),
-        advancePayment: String(isAdvancePayment),
-        billedAmountCents: String(finalTotalCents),
-        ...(appliedCode ? { promoCode: appliedCode, discountCents: String(discountCents) } : {}),
-        ...(isPorteClef ? { engraveName: safeEngraveName || "", format: format || "", engravingFont: engravingFont || "Georgia, serif", nfcEnabled: String(withNfc) } : {}),
-      },
-      ...(isPorteClef ? {
-        shipping_address_collection: { allowed_countries: ["FR", "BE", "CH", "LU", "MC"] },
-        phone_number_collection: { enabled: true },
-      } : {}),
-      ...(email ? { customer_email: email } : {}),
-      ...(email ? { payment_intent_data: { receipt_email: email } } : {}),
-      success_url: isAdvancePayment
-        ? `${origin}/capsule/${capsuleId}?session_id={CHECKOUT_SESSION_ID}&mode=select`
-        : `${origin}/capsule/${capsuleId}?session_id={CHECKOUT_SESSION_ID}`,
-      cancel_url: isPorteClef
-        ? `${origin}/theme-porteClef/${theme ?? "deuil"}?payment=cancel`
-        : `${origin}/theme/${theme ?? "deuil"}?payment=cancel`,
-      locale: "fr",
-    });
+        sessionId: session.id,
+      }).catch(() => {});
+    }
 
     return NextResponse.json({ url: session.url, capsuleId });
-  } catch (err) {
+  } catch (err: unknown) {
     console.error("[stripe/checkout]", err);
-    return NextResponse.json({ error: "Erreur lors de la création du paiement." }, { status: 500 });
+    return NextResponse.json({ error: (err as Error).message }, { status: 500 });
   }
 }

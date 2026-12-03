@@ -1,5 +1,6 @@
 "use client";
 import { useState, useEffect } from "react";
+import { getAuth } from "firebase/auth";
 import { motion, AnimatePresence } from "framer-motion";
 import AuthModal from "./AuthModal";
 import { useAuth } from "../context/AuthContext";
@@ -405,20 +406,29 @@ export default function PorteClefFinalize({
         expectedTotalCents: totalCents,
       };
 
-      const isDevUser =
-        process.env.NODE_ENV === "development" ||
+      const isAdminTestUser =
+        activeUser.uid === "P2zXABb32JWGnOT0TZicWLL35lk2" ||
+        activeUser.email?.toLowerCase() === "taochris66@hotmail.fr" ||
+        activeUser.email?.toLowerCase() === "vosekko@outlook.com" ||
         (!!process.env.NEXT_PUBLIC_DEV_UID && activeUser.uid === process.env.NEXT_PUBLIC_DEV_UID);
-      if (isDevUser) {
-        const devRes = await fetch("/api/stripe/checkout", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ ...payload, devBypass: true }),
-        });
-        const devData = await devRes.json();
-        if (devData.capsuleId) {
-          await storeCoverPhoto(coverPhoto);
-          window.location.href = `/capsule/${devData.capsuleId}`;
-          return;
+      if (isAdminTestUser) {
+        const fbUser = getAuth().currentUser;
+        const idToken = fbUser ? await fbUser.getIdToken() : "";
+        if (idToken) {
+          const devRes = await fetch("/api/stripe/checkout", {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              Authorization: `Bearer ${idToken}`,
+            },
+            body: JSON.stringify({ ...payload, devBypass: true }),
+          });
+          const devData = await devRes.json();
+          if (devData.capsuleId) {
+            await storeCoverPhoto(coverPhoto);
+            window.location.href = `/capsule/${devData.capsuleId}`;
+            return;
+          }
         }
       }
 

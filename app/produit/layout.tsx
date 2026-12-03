@@ -122,8 +122,12 @@ export async function generateMetadata(): Promise<Metadata> {
 }
 
 export default async function ProduitLayout({ children }: { children: React.ReactNode }) {
+  try {
+    await processDueScheduledTransitionsAndQueue();
+  } catch {
+    // ignore
+  }
   const snapshot = await getPublicPricingSnapshot();
-  processDueScheduledTransitionsAndQueue().catch(() => {});
 
   const qrSku = snapshot.skus.porte_clef_qr;
   const nfcSku = snapshot.skus.porte_clef_nfc;

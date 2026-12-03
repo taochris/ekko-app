@@ -32,6 +32,9 @@ const HISTORY_COLLECTION = "pricing_history";
 const PROMOS_COLLECTION = "promo_codes";
 const SYNC_QUEUE_COLLECTION = "pricing_sync_queue";
 
+// Renouvellement automatique du catalogue Google Merchant API v1 avant l'expiration des 30 jours (seuil fixé à 24 jours)
+const MERCHANT_CATALOG_RENEWAL_MS = 24 * 24 * 3600 * 1000;
+
 export interface PricingHistoryEntry {
   id: string;
   skuId: SkuId;
@@ -73,7 +76,26 @@ export interface SyncQueueJob {
   updatedAt: string;
 }
 
-export async function getPricingConfigDoc(): Promise<PricingConfigDoc> {
+// Cache mémoire court (15 secondes) pour limiter les lectures Firestore sur les pages publiques tout en étant invalidé immédiatement lors d'un changement admin
+let serverPricingCache: {
+  cfg: PricingConfigDoc;
+  history: PricingHistoryEntry[];
+  expiresAtMs: number;
+} | null = null;
+
+export function invalidateServerPricingMemoryCache(): void {
+  serverPricingCache = null;
+}
+
+/**
+ * Lit la configuration tarifaire dans Firestore.
+ * Si `strict === true` (utilisé au moment du paiement Stripe Checkout), toute panne Firestore lève une erreur explicite
+ * au lieu de revenir silencieusement aux tarifs par défaut.
+ */
+export async function getPricingConfigDoc(options?: { strict?: boolean; bypassCache?: boolean }): Promise<PricingConfigDoc> {
+  if (!options?.bypassCache && serverPricingCache && serverPricingCache.expiresAtMs > Date.now()) {
+    return serverPricingCache.cfg;
+  }
   try {
     const db = getAdminFirestore();
     const ref = db.collection(SETTINGS_COLLECTION).doc(PRICING_DOC_ID);
@@ -106,7 +128,10 @@ export async function getPricingConfigDoc(): Promise<PricingConfigDoc> {
       updatedBy: raw.updatedBy,
     };
   } catch (err) {
-    console.error("[pricing] lecture Firestore impossible, repli sur DEFAULT_SKUS:", err);
+    if (options?.strict) {
+      throw new Error(`Lecture Firestore pricing_config impossible: ${(err as Error).message}`);
+    }
+    console.error("[pricing] lecture Firestore impossible, repli affichage sur DEFAULT_SKUS:", err);
     return {
       version: 1,
       skus: { ...DEFAULT_SKUS },
@@ -116,46 +141,132 @@ export async function getPricingConfigDoc(): Promise<PricingConfigDoc> {
 }
 
 /**
- * Calcule le prix le plus bas réellement enregistré dans `pricing_history` au cours des 30 derniers jours.
- * Ne fabrique aucun historique fictif : retourne `null` s'il n'existe pas d'enregistrement réel.
+ * Calcule le prix de référence Omnibus (article L.112-1-1 du Code de la consommation) :
+ * le prix le plus bas réellement pratiqué au cours des 30 jours PRÉCÉDANT le début de la promotion en cours (`saleStartsAt`),
+ * en excluant le nouveau prix promotionnel lui-même.
+ * Ne fabrique aucun historique fictif : retourne `null` s'il n'existe aucun historique réel antérieur.
  */
-export async function getRealLowest30dBySku(now = new Date()): Promise<Partial<Record<SkuId, number>>> {
-  try {
-    const db = getAdminFirestore();
-    const cutoffIso = new Date(now.getTime() - 30 * 24 * 3600 * 1000).toISOString();
-    const snap = await db
-      .collection(HISTORY_COLLECTION)
-      .where("changedAt", ">=", cutoffIso)
-      .get();
-    const lowest: Partial<Record<SkuId, number>> = {};
-    snap.docs.forEach((doc) => {
-      const d = doc.data() as Partial<PricingHistoryEntry>;
-      const skuId = d.skuId;
-      if (!skuId) return;
-      const candidates = [d.previousEffectiveCents, d.newEffectiveCents, d.previousBaseCents, d.newBaseCents].filter(
-        (n): n is number => typeof n === "number" && n > 0
-      );
-      for (const c of candidates) {
-        if (lowest[skuId] === undefined || c < lowest[skuId]!) {
-          lowest[skuId] = c;
-        }
+export function computePrior30dReferencePrice(
+  sku: SkuPricingConfig,
+  historyEntries: PricingHistoryEntry[],
+  now = new Date()
+): number | null {
+  const sale = sku.scheduledSale;
+  const anchorMs =
+    sale && sale.enabled && sale.startsAt && !Number.isNaN(Date.parse(sale.startsAt))
+      ? Math.min(now.getTime(), Date.parse(sale.startsAt))
+      : now.getTime();
+  const windowStartMs = anchorMs - 30 * 24 * 3600 * 1000;
+
+  const skuHistory = historyEntries
+    .filter((h) => h.skuId === sku.id)
+    .sort((a, b) => Date.parse(a.changedAt) - Date.parse(b.changedAt));
+
+  if (skuHistory.length === 0) return null;
+
+  const candidates: number[] = [];
+
+  for (const h of skuHistory) {
+    const tMs = Date.parse(h.changedAt);
+    if (Number.isNaN(tMs)) continue;
+
+    // Toute modification intervenue dans la fenêtre [anchorMs - 30j, anchorMs[
+    // (c'est-à-dire strictement avant l'entrée en vigueur de la promotion actuelle)
+    if (tMs >= windowStartMs && tMs < anchorMs) {
+      if (typeof h.previousEffectiveCents === "number" && h.previousEffectiveCents > 0) {
+        candidates.push(h.previousEffectiveCents);
       }
-    });
-    return lowest;
-  } catch {
-    return {};
+      if (typeof h.newEffectiveCents === "number" && h.newEffectiveCents > 0) {
+        candidates.push(h.newEffectiveCents);
+      }
+    } else if (tMs >= anchorMs) {
+      // Pour l'enregistrement correspondant à l'activation de la promotion actuelle (tMs >= anchorMs),
+      // seul `previousEffectiveCents` (le tarif pratiqué juste avant la réduction) fait partie des 30 jours précédents ;
+      // `newEffectiveCents` (le nouveau tarif remisé) est exclu conformément à la directive Omnibus.
+      if (typeof h.previousEffectiveCents === "number" && h.previousEffectiveCents > 0) {
+        candidates.push(h.previousEffectiveCents);
+      }
+    }
   }
+
+  if (candidates.length === 0) return null;
+  return Math.min(...candidates);
 }
 
-export async function getPublicPricingSnapshot(now = new Date()): Promise<PublicPricingSnapshot> {
-  const [cfg, lowestMap] = await Promise.all([
-    getPricingConfigDoc(),
-    getRealLowest30dBySku(now),
+async function loadPricingConfigAndHistory(options?: {
+  strict?: boolean;
+  bypassCache?: boolean;
+  now?: Date;
+}): Promise<{ cfg: PricingConfigDoc; history: PricingHistoryEntry[] }> {
+  const nowMs = Date.now();
+  if (!options?.bypassCache && serverPricingCache && serverPricingCache.expiresAtMs > nowMs) {
+    return { cfg: serverPricingCache.cfg, history: serverPricingCache.history };
+  }
+  const db = getAdminFirestore();
+  const cutoffIso = new Date(nowMs - 60 * 24 * 3600 * 1000).toISOString();
+
+  const [cfg, histSnap] = await Promise.all([
+    getPricingConfigDoc({ strict: options?.strict, bypassCache: true }),
+    db
+      .collection(HISTORY_COLLECTION)
+      .where("changedAt", ">=", cutoffIso)
+      .get()
+      .catch((err) => {
+        if (options?.strict) throw err;
+        return null;
+      }),
   ]);
+
+  const history: PricingHistoryEntry[] = histSnap
+    ? histSnap.docs.map((d) => d.data() as PricingHistoryEntry)
+    : [];
+
+  serverPricingCache = {
+    cfg,
+    history,
+    expiresAtMs: nowMs + 15_000,
+  };
+  return { cfg, history };
+}
+
+export async function getPublicPricingSnapshot(
+  now = new Date(),
+  options?: { bypassCache?: boolean }
+): Promise<PublicPricingSnapshot> {
+  const { cfg, history } = await loadPricingConfigAndHistory({
+    strict: false,
+    bypassCache: options?.bypassCache,
+    now,
+  });
   const skus = {} as Record<SkuId, ResolvedSkuPrice>;
   for (const id of Object.keys(DEFAULT_SKUS) as SkuId[]) {
     const skuCfg = cfg.skus[id] ?? DEFAULT_SKUS[id];
-    skus[id] = resolveSkuPrice(skuCfg, now, lowestMap[id] ?? null);
+    const priorLowest = computePrior30dReferencePrice(skuCfg, history, now);
+    skus[id] = resolveSkuPrice(skuCfg, now, priorLowest);
+  }
+  return {
+    version: cfg.version,
+    generatedAt: now.toISOString(),
+    skus,
+  };
+}
+
+/**
+ * Version stricte utilisée lors du paiement Stripe Checkout :
+ * contourne le cache mémoire local pour toujours lire le dernier tarif validé dans Firestore,
+ * et lève une exception si Firestore est en panne afin de ne jamais facturer un prix par défaut obsolète.
+ */
+export async function getPublicPricingSnapshotStrict(now = new Date()): Promise<PublicPricingSnapshot> {
+  const { cfg, history } = await loadPricingConfigAndHistory({
+    strict: true,
+    bypassCache: true,
+    now,
+  });
+  const skus = {} as Record<SkuId, ResolvedSkuPrice>;
+  for (const id of Object.keys(DEFAULT_SKUS) as SkuId[]) {
+    const skuCfg = cfg.skus[id] ?? DEFAULT_SKUS[id];
+    const priorLowest = computePrior30dReferencePrice(skuCfg, history, now);
+    skus[id] = resolveSkuPrice(skuCfg, now, priorLowest);
   }
   return {
     version: cfg.version,
@@ -168,22 +279,37 @@ export async function getStoredMerchantCredentials(): Promise<Partial<MerchantCr
   try {
     const db = getAdminFirestore();
     const snap = await db.collection(SETTINGS_COLLECTION).doc(MERCHANT_SETTINGS_DOC_ID).get();
-    return snap.exists ? (snap.data() as Partial<MerchantCredentialsConfig>) : {};
+    if (!snap.exists) return {};
+    const data = snap.data() as Record<string, unknown>;
+    return {
+      accountId: typeof data.accountId === "string" ? data.accountId : undefined,
+      productDataSourceId:
+        typeof data.productDataSourceId === "string" ? data.productDataSourceId : undefined,
+      promotionDataSourceId:
+        typeof data.promotionDataSourceId === "string" ? data.promotionDataSourceId : undefined,
+      developerEmail: typeof data.developerEmail === "string" ? data.developerEmail : undefined,
+      gcpRegisteredAt: typeof data.gcpRegisteredAt === "string" ? data.gcpRegisteredAt : null,
+      gcpRegisteredProjectId:
+        typeof data.gcpRegisteredProjectId === "string" ? data.gcpRegisteredProjectId : null,
+    };
   } catch {
     return {};
   }
 }
 
+/**
+ * Enregistre uniquement les identifiants non secrets de configuration Merchant Center (Account ID, Data Source IDs, email développeur).
+ * SÉCURITÉ : ne stocke JAMAIS de clé privée dans Firestore (et supprime tout ancien champ `serviceAccountPrivateKey` éventuel).
+ */
 export async function saveMerchantCredentials(
   input: Partial<MerchantCredentialsConfig>,
   adminEmail: string
 ): Promise<void> {
   const db = getAdminFirestore();
   const ref = db.collection(SETTINGS_COLLECTION).doc(MERCHANT_SETTINGS_DOC_ID);
-  const existing = await ref.get();
-  const prev = existing.exists ? (existing.data() as Partial<MerchantCredentialsConfig>) : {};
+  const existing = await getStoredMerchantCredentials();
   const next: Partial<MerchantCredentialsConfig> = {
-    ...prev,
+    ...existing,
     ...(input.accountId !== undefined ? { accountId: String(input.accountId).trim() } : {}),
     ...(input.productDataSourceId !== undefined
       ? { productDataSourceId: String(input.productDataSourceId).trim() }
@@ -193,12 +319,6 @@ export async function saveMerchantCredentials(
       : {}),
     ...(input.developerEmail !== undefined
       ? { developerEmail: String(input.developerEmail).trim() }
-      : {}),
-    ...(input.serviceAccountEmail !== undefined
-      ? { serviceAccountEmail: String(input.serviceAccountEmail).trim() }
-      : {}),
-    ...(input.serviceAccountPrivateKey && input.serviceAccountPrivateKey.trim() !== "••••••••"
-      ? { serviceAccountPrivateKey: String(input.serviceAccountPrivateKey).trim() }
       : {}),
     ...(input.gcpRegisteredAt !== undefined ? { gcpRegisteredAt: input.gcpRegisteredAt } : {}),
     ...(input.gcpRegisteredProjectId !== undefined
@@ -223,7 +343,6 @@ export async function submitPricingUrlsToIndexNow(
     // fallback constant key
   }
 
-  // Filtrage strict : uniquement les URLs publiques commerciales sur www.vosekko.com
   const safeUrls = Array.from(new Set(urls)).filter((u) => {
     try {
       const parsed = new URL(u);
@@ -276,6 +395,7 @@ export async function submitPricingUrlsToIndexNow(
 
 export function revalidateCommercialPages(): string {
   const nowIso = new Date().toISOString();
+  invalidateServerPricingMemoryCache();
   try {
     revalidatePath("/produit", "layout");
     revalidatePath("/produit", "page");
@@ -287,10 +407,6 @@ export function revalidateCommercialPages(): string {
   return nowIso;
 }
 
-/**
- * Acquiert un verrou distribué Firestore (`settings/pricing_sync_lock`) pendant 45 secondes
- * pour empêcher les exécutions concurrentes (admin + cron simultanés).
- */
 async function acquireSyncLock(holder: string, ttlMs = 45_000): Promise<boolean> {
   const db = getAdminFirestore();
   const lockRef = db.collection(SETTINGS_COLLECTION).doc("pricing_sync_lock");
@@ -355,13 +471,6 @@ export async function enqueueSyncRetryJob(reason: string, errorMsg: string): Pro
   }
 }
 
-/**
- * Exécute la synchronisation complète :
- * 1. Invalidation du cache Next.js (/produit, /numerique, /)
- * 2. Synchronisation Google Merchant API v1 (porte_clef_qr + porte_clef_nfc)
- * 3. Soumission IndexNow des pages publiques commerciales
- * 4. Enregistrement du statut dans `settings/pricing_sync_status` et mise en file d'attente si erreur
- */
 export async function runFullCommercialSync(
   trigger: string,
   options?: { skipIndexNow?: boolean; transitionFingerprint?: string }
@@ -379,7 +488,7 @@ export async function runFullCommercialSync(
   try {
     const cacheRevalidatedAt = revalidateCommercialPages();
     const [cfg, storedCreds] = await Promise.all([
-      getPricingConfigDoc(),
+      getPricingConfigDoc({ bypassCache: true }),
       getStoredMerchantCredentials(),
     ]);
 
@@ -443,13 +552,6 @@ export async function runFullCommercialSync(
   }
 }
 
-/**
- * Mise à jour transactionnelle d'un SKU (prix de base et/ou promotion programmée) :
- * - Vérifie les bornes et la cohérence
- * - Incrémente `version` dans `settings/pricing_config`
- * - Enregistre une entrée immuable dans `pricing_history` uniquement lorsqu'un changement réel a lieu
- * - Déclenche immédiatement la synchronisation (Cache + Merchant API v1 + IndexNow)
- */
 export async function updateSkuPricingTransaction(params: {
   skuId: SkuId;
   basePriceCents: number;
@@ -558,7 +660,11 @@ export async function updateSkuPricingTransaction(params: {
     return nextConfig;
   });
 
-  const syncStatus = await runFullCommercialSync(`admin_update:${skuId}`);
+  invalidateServerPricingMemoryCache();
+  const currentSnapshot = await getPublicPricingSnapshot(now);
+  const syncStatus = await runFullCommercialSync(`admin_update:${skuId}`, {
+    transitionFingerprint: computeSaleStateFingerprint(currentSnapshot),
+  });
   return { config: updatedConfig, syncStatus };
 }
 
@@ -659,8 +765,8 @@ export async function upsertPromoCode(
         ? input.appliesTo
         : ["porteClef", "numerique"],
     minAmountCents: Math.max(0, Math.round(Number(input.minAmountCents ?? 0))),
-    startsAt: new Date(startMs).toISOString(),
-    endsAt: new Date(endMs).toISOString(),
+    startsAt: startIso,
+    endsAt: endIso,
     maxRedemptions:
       kind === "single_use"
         ? 1
@@ -668,6 +774,7 @@ export async function upsertPromoCode(
           ? Math.round(Number(input.maxRedemptions))
           : null,
     redeemedCount: prev?.redeemedCount ?? 0,
+    reservations: prev?.reservations ?? {},
     active: true,
     syncToMerchantPromotions: kind === "public" && Boolean(input.syncToMerchantPromotions),
     longTitle: input.longTitle ? String(input.longTitle).trim().slice(0, 60) : undefined,
@@ -686,18 +793,42 @@ export async function upsertPromoCode(
     docData.merchantStatusMessage = res.message;
   }
 
-  await ref.set(docData);
+  await ref.set({ ...docData, updatedBy: adminEmail });
   return docData;
 }
 
+/**
+ * Active ou désactive un code promotionnel et répercute immédiatement la modification
+ * (y compris la désactivation) sur Google Merchant Promotions API v1 si le code y était publié.
+ */
 export async function togglePromoCodeActive(codeRaw: string, active: boolean): Promise<void> {
   const code = normalizePromoCode(codeRaw);
   if (!code) return;
   const db = getAdminFirestore();
-  await db
-    .collection(PROMOS_COLLECTION)
-    .doc(code)
-    .update({ active: Boolean(active), updatedAt: new Date().toISOString() });
+  const ref = db.collection(PROMOS_COLLECTION).doc(code);
+  const snap = await ref.get();
+  if (!snap.exists) return;
+  const promo = snap.data() as PromoCodeDoc;
+  const nextPromo: PromoCodeDoc = {
+    ...promo,
+    active: Boolean(active),
+    updatedAt: new Date().toISOString(),
+  };
+
+  const patch: Record<string, unknown> = {
+    active: nextPromo.active,
+    updatedAt: nextPromo.updatedAt,
+  };
+
+  if (nextPromo.kind === "public" && nextPromo.syncToMerchantPromotions) {
+    const storedCreds = await getStoredMerchantCredentials();
+    const res = await syncPublicPromoToMerchant(nextPromo, storedCreds);
+    patch.merchantPromotionId = res.promotionId;
+    patch.merchantStatus = res.status;
+    patch.merchantStatusMessage = res.message ?? null;
+  }
+
+  await ref.update(patch);
 }
 
 export interface PromoValidationResult {
@@ -790,7 +921,6 @@ export async function validatePromoCodeForOrder(params: {
     promo.discountType === "percent"
       ? Math.round((subtotal * promo.value) / 100)
       : Math.round(promo.value);
-  // Stripe impose un minimum de 0,50 € (50 cts) par paiement carte
   const maxAllowedDiscount = Math.max(0, subtotal - 50);
   const discountCents = Math.min(rawDiscount, maxAllowedDiscount);
   const finalAmountCents = subtotal - discountCents;
@@ -808,12 +938,6 @@ export async function validatePromoCodeForOrder(params: {
   };
 }
 
-/**
- * ÉTAPE 1 — Réservation temporaire atomique (`runTransaction`) lors de la création de la session Stripe Checkout :
- * - Ne consomme PAS définitivement le coupon si le client abandonne la page Stripe
- * - Empêche un second client simultané d'utiliser le même coupon unique pendant la fenêtre de paiement (35 min)
- * - Nettoie automatiquement les réservations expirées
- */
 export async function reservePromoCodeTransaction(params: {
   codeRaw: string;
   productType: "porteClef" | "numerique";
@@ -830,7 +954,7 @@ export async function reservePromoCodeTransaction(params: {
   }
   const db = getAdminFirestore();
   const ref = db.collection(PROMOS_COLLECTION).doc(code);
-  const holdMs = params.holdDurationMs ?? 35 * 60 * 1000; // 35 minutes (session Stripe = 30 min)
+  const holdMs = params.holdDurationMs ?? 35 * 60 * 1000;
 
   return await db.runTransaction(async (tx) => {
     const snap = await tx.get(ref);
@@ -847,7 +971,6 @@ export async function reservePromoCodeTransaction(params: {
     if (nowMs > Date.parse(promo.endsAt)) throw new Error("Ce code promotionnel a expiré.");
 
     const existingReservations = { ...(promo.reservations ?? {}) };
-    // Libérer à la volée toute réservation dont l'échéance est dépassée
     for (const [capId, r] of Object.entries(existingReservations)) {
       if (r && r.status === "reserved" && Date.parse(r.expiresAt) <= nowMs) {
         existingReservations[capId] = {
@@ -908,9 +1031,33 @@ export async function reservePromoCodeTransaction(params: {
 }
 
 /**
- * ÉTAPE 2 — Consommation définitive et idempotente après confirmation du paiement (webhook `checkout.session.completed` ou `claim`).
- * Si le webhook est reçu 2 ou 3 fois pour la même `capsuleId`, `redeemedCount` n'est incrémenté qu'une seule fois.
+ * Associe l'identifiant réel de la session Stripe (`session.id`) à la réservation du coupon.
  */
+export async function attachSessionToPromoReservation(params: {
+  codeRaw?: string | null;
+  capsuleId: string;
+  sessionId: string;
+}): Promise<void> {
+  const code = normalizePromoCode(params.codeRaw ?? "");
+  if (!code || !params.capsuleId || !params.sessionId) return;
+  const db = getAdminFirestore();
+  const ref = db.collection(PROMOS_COLLECTION).doc(code);
+  await db.runTransaction(async (tx) => {
+    const snap = await tx.get(ref);
+    if (!snap.exists) return;
+    const promo = snap.data() as PromoCodeDoc;
+    const reservations = { ...(promo.reservations ?? {}) };
+    const existing = reservations[params.capsuleId];
+    if (!existing) return;
+    reservations[params.capsuleId] = {
+      ...existing,
+      sessionId: params.sessionId,
+      updatedAt: new Date().toISOString(),
+    };
+    tx.update(ref, { reservations, updatedAt: new Date().toISOString() });
+  });
+}
+
 export async function finalizePromoRedemptionTransaction(params: {
   codeRaw?: string | null;
   capsuleId: string;
@@ -929,7 +1076,6 @@ export async function finalizePromoRedemptionTransaction(params: {
     const reservations = { ...(promo.reservations ?? {}) };
     const existing = reservations[params.capsuleId];
 
-    // Idempotence stricte : déjà consommé pour cette capsule
     if (existing && existing.status === "consumed") {
       return { finalized: true, alreadyConsumed: true };
     }
@@ -961,10 +1107,6 @@ export async function finalizePromoRedemptionTransaction(params: {
   });
 }
 
-/**
- * ÉTAPE 3 — Libération immédiate d'une réservation en cas d'abandon, d'annulation ou d'expiration de la session Stripe (`checkout.session.expired`).
- * Ne libère jamais une réservation déjà `consumed`.
- */
 export async function releasePromoReservationTransaction(params: {
   codeRaw?: string | null;
   capsuleId: string;
@@ -997,12 +1139,6 @@ export async function releasePromoReservationTransaction(params: {
   });
 }
 
-/**
- * Calcule une empreinte de l'état actif/inactif des promotions programmées.
- * Utilisé par le cron automatique et par les requêtes publiques pour déclencher automatiquement
- * l'invalidation du cache, Merchant API et IndexNow exactement au franchissement de `startsAt` ou `endsAt`,
- * même sans connexion de l'administrateur.
- */
 export function computeSaleStateFingerprint(snapshot: PublicPricingSnapshot): string {
   return (Object.keys(snapshot.skus) as SkuId[])
     .sort()
@@ -1031,73 +1167,124 @@ export function parseSaleStateFingerprint(
   return map;
 }
 
+/**
+ * Vérifie de façon transactionnelle (sans doublons d'historique en cas d'exécutions concurrentes) :
+ * 1. Les transitions automatiques de début et de fin de promotion programmée (`scheduled_sale_transition`)
+ * 2. Les tâches en attente dans la file persistante `pricing_sync_queue`
+ * 3. Le renouvellement automatique du catalogue Google Merchant API v1 avant l'expiration des 30 jours (seuil de 24 jours)
+ */
 export async function processDueScheduledTransitionsAndQueue(now = new Date()): Promise<{
   transitionDetected: boolean;
   retriedJobs: number;
+  catalogRenewed: boolean;
   syncStatus: SyncStatusState | null;
 }> {
   const db = getAdminFirestore();
-  const [cfg, snapshot, statusSnap, queueSnap] = await Promise.all([
-    getPricingConfigDoc(),
-    getPublicPricingSnapshot(now),
-    db.collection(SETTINGS_COLLECTION).doc(SYNC_STATUS_DOC_ID).get(),
+  const statusRef = db.collection(SETTINGS_COLLECTION).doc(SYNC_STATUS_DOC_ID);
+  const [cfg, snapshot, queueSnap] = await Promise.all([
+    getPricingConfigDoc({ bypassCache: true }),
+    getPublicPricingSnapshot(now, { bypassCache: true }),
     db.collection(SYNC_QUEUE_COLLECTION).where("status", "==", "pending").get(),
   ]);
 
   const currentFp = computeSaleStateFingerprint(snapshot);
-  const prevStatus = statusSnap.exists ? (statusSnap.data() as SyncStatusState) : null;
-  const prevFp = prevStatus?.lastTransitionFingerprint ?? "";
-  const transitionDetected = Boolean(prevFp && prevFp !== currentFp);
-
   const nowIso = now.toISOString();
+
+  // Transaction atomique sur `pricing_sync_status` pour détecter une transition OU un besoin de renouvellement (< 24j)
+  // et écrire les entrées d'historique correspondantes UNE SEULE FOIS même si deux instances s'exécutent en parallèle.
+  const txOutcome = await db.runTransaction(async (tx) => {
+    const statusSnap = await tx.get(statusRef);
+    const prevStatus = statusSnap.exists ? (statusSnap.data() as SyncStatusState) : null;
+    const prevFp = prevStatus?.lastTransitionFingerprint ?? "";
+    const transition = Boolean(prevFp && prevFp !== currentFp);
+
+    const qrSyncedAtMs = prevStatus?.merchantProducts?.porte_clef_qr?.syncedAt
+      ? Date.parse(prevStatus.merchantProducts.porte_clef_qr.syncedAt)
+      : 0;
+    const needsCatalogRenewal =
+      Boolean(prevFp) &&
+      qrSyncedAtMs > 0 &&
+      now.getTime() - qrSyncedAtMs >= MERCHANT_CATALOG_RENEWAL_MS;
+
+    if (!prevFp || transition) {
+      tx.set(
+        statusRef,
+        {
+          ...(prevStatus ?? {}),
+          lastTransitionFingerprint: currentFp,
+        },
+        { merge: true }
+      );
+    }
+
+    if (transition) {
+      const prevMap = parseSaleStateFingerprint(prevFp);
+      for (const skuId of Object.keys(snapshot.skus) as SkuId[]) {
+        const cur = snapshot.skus[skuId];
+        const prev = prevMap[skuId];
+        if (prev && (prev.effectiveCents !== cur.effectivePriceCents || prev.saleState !== cur.saleState)) {
+          // ID déterministe sur la transition pour rendre toute écriture strictement idempotente
+          const deterministicId = `auto_${skuId}_${cur.saleState}_${nowIso.slice(0, 16).replace(/[^0-9A-Za-z]/g, "")}`;
+          const histRef = db.collection(HISTORY_COLLECTION).doc(deterministicId);
+          const reason =
+            cur.saleState === "active"
+              ? "Début automatique de promotion programmée"
+              : cur.saleState === "expired"
+                ? "Fin automatique de promotion programmée"
+                : "Transition automatique de tarif";
+          const entry: PricingHistoryEntry = {
+            id: deterministicId,
+            skuId,
+            previousBaseCents: prev.baseCents,
+            newBaseCents: cur.basePriceCents,
+            previousEffectiveCents: prev.effectiveCents,
+            newEffectiveCents: cur.effectivePriceCents,
+            scheduledSale: cfg.skus[skuId]?.scheduledSale ?? null,
+            reason,
+            changedBy: "system:scheduler",
+            changedAt: nowIso,
+          };
+          tx.set(histRef, entry);
+        }
+      }
+    }
+
+    return {
+      prevStatus,
+      hadPrevFp: Boolean(prevFp),
+      transitionDetected: transition,
+      needsCatalogRenewal,
+    };
+  });
+
   const dueJobs = queueSnap.docs
     .map((d) => d.data() as SyncQueueJob)
     .filter((j) => j.nextAttemptAt <= nowIso && j.attempts < j.maxAttempts);
 
-  if (!transitionDetected && dueJobs.length === 0 && prevFp) {
-    return { transitionDetected: false, retriedJobs: 0, syncStatus: prevStatus };
+  if (
+    !txOutcome.transitionDetected &&
+    !txOutcome.needsCatalogRenewal &&
+    dueJobs.length === 0 &&
+    txOutcome.hadPrevFp
+  ) {
+    return {
+      transitionDetected: false,
+      retriedJobs: 0,
+      catalogRenewed: false,
+      syncStatus: txOutcome.prevStatus,
+    };
   }
 
-  // Si une promotion programmée vient de démarrer ou de se terminer automatiquement,
-  // enregistrer l'entrée correspondante dans `pricing_history` pour la conformité Omnibus
-  if (transitionDetected) {
-    const prevMap = parseSaleStateFingerprint(prevFp);
-    for (const skuId of Object.keys(snapshot.skus) as SkuId[]) {
-      const cur = snapshot.skus[skuId];
-      const prev = prevMap[skuId];
-      if (prev && (prev.effectiveCents !== cur.effectivePriceCents || prev.saleState !== cur.saleState)) {
-        const histRef = db.collection(HISTORY_COLLECTION).doc();
-        const reason =
-          cur.saleState === "active"
-            ? "Début automatique de promotion programmée"
-            : cur.saleState === "expired"
-              ? "Fin automatique de promotion programmée"
-              : "Transition automatique de tarif";
-        const entry: PricingHistoryEntry = {
-          id: histRef.id,
-          skuId,
-          previousBaseCents: prev.baseCents,
-          newBaseCents: cur.basePriceCents,
-          previousEffectiveCents: prev.effectiveCents,
-          newEffectiveCents: cur.effectivePriceCents,
-          scheduledSale: cfg.skus[skuId]?.scheduledSale ?? null,
-          reason,
-          changedBy: "system:scheduler",
-          changedAt: nowIso,
-        };
-        await histRef.set(entry).catch((e) => console.error("[pricing] history transition write:", e));
-      }
-    }
-  }
-
-  const trigger = transitionDetected
+  const trigger = txOutcome.transitionDetected
     ? "scheduled_sale_transition"
-    : dueJobs.length > 0
-      ? "retry_queue"
-      : "initial_fingerprint";
+    : txOutcome.needsCatalogRenewal
+      ? "merchant_catalog_auto_renewal"
+      : dueJobs.length > 0
+        ? "retry_queue"
+        : "initial_fingerprint";
 
   const syncStatus = await runFullCommercialSync(trigger, {
-    skipIndexNow: !transitionDetected && dueJobs.length === 0,
+    skipIndexNow: !txOutcome.transitionDetected && dueJobs.length === 0,
     transitionFingerprint: currentFp,
   });
 
@@ -1121,8 +1308,9 @@ export async function processDueScheduledTransitionsAndQueue(now = new Date()): 
   }
 
   return {
-    transitionDetected,
+    transitionDetected: txOutcome.transitionDetected,
     retriedJobs: dueJobs.length,
+    catalogRenewed: txOutcome.needsCatalogRenewal,
     syncStatus,
   };
 }

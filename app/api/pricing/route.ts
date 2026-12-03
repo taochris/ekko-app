@@ -8,12 +8,14 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 export async function GET() {
+  // Exécute et attend (`await`) la vérification des transitions programmées et de la file de reprise
+  // afin que Vercel ne coupe jamais l'exécution serverless avant la persistance complète dans Firestore.
+  try {
+    await processDueScheduledTransitionsAndQueue();
+  } catch (err) {
+    console.warn("[api/pricing] transition check warning:", (err as Error).message);
+  }
   const snapshot = await getPublicPricingSnapshot();
-  // Vérifie en tâche de fond (non bloquante) si une promotion programmée vient de commencer ou d'expirer
-  // ou si un job de la file de synchronisation est arrivé à échéance
-  processDueScheduledTransitionsAndQueue().catch((err) =>
-    console.warn("[api/pricing] background transition check:", (err as Error).message)
-  );
   return NextResponse.json(snapshot, {
     headers: {
       "Cache-Control": "no-store, max-age=0",
