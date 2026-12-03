@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import Stripe from "stripe";
 import { getCapsule, markCapsulePaid, markCapsulePaidAwaitingSelection } from "../../../../lib/capsules";
+import { finalizePromoRedemptionTransaction } from "../../../../lib/pricing";
 
 export const runtime = "nodejs";
 
@@ -48,6 +49,16 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   }
   if (session.metadata?.capsuleId !== capsuleId) {
     return NextResponse.json({ error: "Session ne correspond pas à cette capsule" }, { status: 403 });
+  }
+
+  const promoCode = session.metadata?.promoCode || capsule.promoCode;
+  if (promoCode) {
+    await finalizePromoRedemptionTransaction({
+      codeRaw: promoCode,
+      capsuleId,
+      sessionId,
+      customerEmail: session.customer_details?.email ?? capsule.customerEmail ?? "",
+    }).catch((e) => console.error("[capsules/claim] finalizePromoRedemption:", e));
   }
 
   // Paiement anticipé avec option Souvenirs intelligents : ne pas lancer la fusion maintenant

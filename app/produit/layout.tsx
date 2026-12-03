@@ -1,29 +1,21 @@
 import type { Metadata } from "next";
 import { SITE_URL } from "../lib/site";
+import {
+  getPublicPricingSnapshot,
+  processDueScheduledTransitionsAndQueue,
+} from "../lib/pricing";
+import {
+  formatEurFromCents,
+  formatSchemaPriceFromCents,
+  ResolvedSkuPrice,
+} from "../lib/pricingTypes";
 
-const title = "Porte-clé audio personnalisé avec QR code et option NFC | VOSEKKO";
-const description =
-  "Réunissez plusieurs messages vocaux de vos proches et réécoutez-les en scannant un porte-clé en bois gravé avec QR code, ou via l'option NFC. Dès 24,90 €, 20 ans d'accès en ligne.";
+export const dynamic = "force-dynamic";
+
 const image = `${SITE_URL}/images/produit/formats_differents.png`;
 
-export const metadata: Metadata = {
-  title,
-  description,
-  alternates: { canonical: "/produit" },
-  openGraph: {
-    type: "website",
-    siteName: "VOSEKKO",
-    locale: "fr_FR",
-    url: "/produit",
-    title,
-    description,
-    images: [{ url: image, alt: "Porte-clés audio VOSEKKO en bois : formats carré, rectangulaire et arrondi" }],
-  },
-  twitter: { card: "summary_large_image", title, description, images: [image] },
-};
-
 // Pays autorisés dans Stripe Checkout (app/api/stripe/checkout/route.ts) : FR, BE, CH, LU, MC
-// Délais publiés (FAQ + CGV art. 7) : 2 à 3 jours ouvrés de fabrication + 2 à 4 jours ouvrés d'expédition (5 à 7 jours ouvrés au total), expédition gratuite.
+// Délais harmonisés (FAQ + CGV art. 7) : 2 à 3 jours ouvrés de fabrication + 3 à 4 jours ouvrés d'expédition = 5 à 7 jours ouvrés au total, expédition gratuite.
 const SHIPPING_COUNTRIES = ["FR", "BE", "CH", "LU", "MC"] as const;
 
 const shippingDetails = SHIPPING_COUNTRIES.map((country) => ({
@@ -47,15 +39,13 @@ const shippingDetails = SHIPPING_COUNTRIES.map((country) => ({
     },
     transitTime: {
       "@type": "QuantitativeValue",
-      minValue: 2,
+      minValue: 3,
       maxValue: 4,
       unitCode: "DAY",
     },
   },
 }));
 
-// CGV art. 6 (L.221-28 3° : bien nettement personnalisé non soumis au droit de rétractation de 14 jours)
-// et art. 7 (garantie légale de conformité et des vices cachés en cas de produit endommagé, erreur ou défaut, sans frais pour le client).
 const hasMerchantReturnPolicy = {
   "@type": "MerchantReturnPolicy",
   applicableCountry: SHIPPING_COUNTRIES,
@@ -66,31 +56,95 @@ const hasMerchantReturnPolicy = {
   customerRemorseReturnFees: "https://schema.org/ReturnNotPermitted",
 };
 
-const offer = (name: string, price: string) => ({
-  "@type": "Offer",
-  name,
-  price,
-  priceCurrency: "EUR",
-  availability: "https://schema.org/InStock",
-  itemCondition: "https://schema.org/NewCondition",
-  url: `${SITE_URL}/produit`,
-  shippingDetails,
-  hasMerchantReturnPolicy,
-});
+function buildOfferSchema(sku: ResolvedSkuPrice, variantParam: "qr" | "nfc", label: string) {
+  const effectiveStr = formatSchemaPriceFromCents(sku.effectivePriceCents);
+  const baseStr = formatSchemaPriceFromCents(sku.basePriceCents);
+  const offerUrl = `${SITE_URL}/produit?variant=${variantParam}`;
 
-const jsonLd = {
-  "@context": "https://schema.org",
-  "@type": "Product",
-  name: "Porte-clé audio personnalisé avec QR code",
-  description,
-  image: [image],
-  url: `${SITE_URL}/produit`,
-  brand: { "@type": "Brand", name: "VOSEKKO" },
-  material: "Bois",
-  offers: [offer("QR code gravé", "24.90"), offer("QR code + puce NFC", "27.90")],
-};
+  return {
+    "@type": "Offer",
+    sku: variantParam === "nfc" ? "vosekko-porte-cle-qr-nfc" : "vosekko-porte-cle-qr",
+    name: label,
+    price: effectiveStr,
+    priceCurrency: "EUR",
+    ...(sku.isOnSale && sku.saleEndsAt
+      ? {
+          priceValidUntil: sku.saleEndsAt.slice(0, 10),
+          priceSpecification: [
+            {
+              "@type": "UnitPriceSpecification",
+              price: effectiveStr,
+              priceCurrency: "EUR",
+              ...(sku.saleStartsAt ? { validFrom: sku.saleStartsAt } : {}),
+              validThrough: sku.saleEndsAt,
+            },
+            {
+              "@type": "UnitPriceSpecification",
+              priceType: "https://schema.org/StrikethroughPrice",
+              price: baseStr,
+              priceCurrency: "EUR",
+            },
+          ],
+        }
+      : {}),
+    availability: "https://schema.org/InStock",
+    itemCondition: "https://schema.org/NewCondition",
+    url: offerUrl,
+    shippingDetails,
+    hasMerchantReturnPolicy,
+  };
+}
 
-export default function ProduitLayout({ children }: { children: React.ReactNode }) {
+export async function generateMetadata(): Promise<Metadata> {
+  const snapshot = await getPublicPricingSnapshot();
+  const minKeychainCents = Math.min(
+    snapshot.skus.porte_clef_qr.effectivePriceCents,
+    snapshot.skus.porte_clef_nfc.effectivePriceCents
+  );
+  const title = "Porte-clé audio personnalisé avec QR code et option NFC | VOSEKKO";
+  const description = `Réunissez plusieurs messages vocaux de vos proches et réécoutez-les en scannant un porte-clé en bois gravé avec QR code, ou via l'option NFC. Dès ${formatEurFromCents(minKeychainCents)}, 20 ans d'accès en ligne.`;
+
+  return {
+    title,
+    description,
+    alternates: { canonical: "/produit" },
+    openGraph: {
+      type: "website",
+      siteName: "VOSEKKO",
+      locale: "fr_FR",
+      url: "/produit",
+      title,
+      description,
+      images: [{ url: image, alt: "Porte-clés audio VOSEKKO en bois : formats carré, rectangulaire et arrondi" }],
+    },
+    twitter: { card: "summary_large_image", title, description, images: [image] },
+  };
+}
+
+export default async function ProduitLayout({ children }: { children: React.ReactNode }) {
+  const snapshot = await getPublicPricingSnapshot();
+  processDueScheduledTransitionsAndQueue().catch(() => {});
+
+  const qrSku = snapshot.skus.porte_clef_qr;
+  const nfcSku = snapshot.skus.porte_clef_nfc;
+  const minKeychainCents = Math.min(qrSku.effectivePriceCents, nfcSku.effectivePriceCents);
+  const description = `Réunissez plusieurs messages vocaux de vos proches et réécoutez-les en scannant un porte-clé en bois gravé avec QR code, ou via l'option NFC. Dès ${formatEurFromCents(minKeychainCents)}, 20 ans d'accès en ligne.`;
+
+  const jsonLd = {
+    "@context": "https://schema.org",
+    "@type": "Product",
+    name: "Porte-clé audio personnalisé avec QR code",
+    description,
+    image: [image],
+    url: `${SITE_URL}/produit`,
+    brand: { "@type": "Brand", name: "VOSEKKO" },
+    material: "Bois",
+    offers: [
+      buildOfferSchema(qrSku, "qr", "QR code gravé"),
+      buildOfferSchema(nfcSku, "nfc", "QR code + puce NFC"),
+    ],
+  };
+
   return (
     <>
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }} />

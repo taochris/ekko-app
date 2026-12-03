@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getCapsule, markCapsulePaid, markCapsulePaidAwaitingSelection } from "../../../../lib/capsules";
 import { sendKeychainOrderEmails } from "../../../../lib/order-emails";
+import { finalizePromoRedemptionTransaction } from "../../../../lib/pricing";
 
 export const runtime = "nodejs";
 
@@ -36,6 +37,15 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     return NextResponse.json({ status: capsule.status });
   }
 
+  if (capsule.promoCode) {
+    await finalizePromoRedemptionTransaction({
+      codeRaw: capsule.promoCode,
+      capsuleId,
+      sessionId: "dev-bypass",
+      customerEmail: capsule.customerEmail ?? "",
+    }).catch((e) => console.error("[dev-claim] finalizePromoRedemption:", e));
+  }
+
   if (capsule.advancePayment) {
     await markCapsulePaidAwaitingSelection(capsuleId, "dev-bypass");
     return NextResponse.json({ status: "paid_awaiting_selection", triggered: false });
@@ -66,7 +76,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
       shippingAddress: capsule.shippingAddress ?? "",
       customerPhone: capsule.customerPhone ?? "",
       customerEmail: capsule.customerEmail ?? "",
-      amount: (capsule.nfcEnabled ? 2790 : 2490) + (capsule.smartSearchEnabled ? 300 : 0),
+      amount: capsule.billedAmountCents ?? ((capsule.nfcEnabled ? 2790 : 2490) + (capsule.smartSearchEnabled ? 300 : 0)),
       engravingFont: capsule.engravingFont ?? "Georgia, serif",
       nfcEnabled: capsule.nfcEnabled ?? false,
     }).catch((e) => console.error("[dev-claim] sendKeychainOrderEmails:", e));

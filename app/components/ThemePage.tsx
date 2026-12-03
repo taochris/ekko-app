@@ -8,6 +8,7 @@ import ImportGuide from "./ImportGuide";
 import AudioSelector from "./AudioSelector";
 import PorteClefFinalize from "./PorteClefFinalize";
 import SmartOptionModal from "./SmartOptionModal";
+import { usePricing } from "../lib/usePricing";
 import AuthModal from "./AuthModal";
 import { SealedCapsule, RevealCapsule } from "./CapsuleAnimations";
 import { useAuth } from "../context/AuthContext";
@@ -85,7 +86,19 @@ function NavButton({ onClick, accent, children }: { onClick: () => void; accent:
   );
 }
 
-export default function ThemePage({ theme, hideImageUpload, variant = "numerique", initialFormat }: { theme: string; hideImageUpload?: boolean; variant?: "numerique" | "porteClef"; initialFormat?: string }) {
+export default function ThemePage({
+  theme,
+  hideImageUpload,
+  variant = "numerique",
+  initialFormat,
+  initialNfcEnabled,
+}: {
+  theme: string;
+  hideImageUpload?: boolean;
+  variant?: "numerique" | "porteClef";
+  initialFormat?: string;
+  initialNfcEnabled?: boolean;
+}) {
   const router = useRouter();
   const { user, isLoading, logout } = useAuth();
   const config = themeConfig[theme] ?? themeConfig.deuil;
@@ -423,6 +436,7 @@ export default function ThemePage({ theme, hideImageUpload, variant = "numerique
             theme={theme}
             coverPhoto={coverPhoto}
             initialFormat={initialFormat}
+            initialNfcEnabled={initialNfcEnabled}
             advanceSmartMode={true}
             onAdvanceSmartConfirm={(cfg) => startAdvanceSmartCheckout(cfg)}
           />
@@ -493,7 +507,7 @@ export default function ThemePage({ theme, hideImageUpload, variant = "numerique
             alreadyPaidCapsuleId={advanceCapsuleId}
             initialEngraveName={advanceEngraveConfig?.engraveName ?? ""}
             initialEngravingFont={advanceEngraveConfig?.engravingFont}
-            initialNfcEnabled={advanceEngraveConfig?.nfcEnabled ?? false}
+            initialNfcEnabled={advanceEngraveConfig?.nfcEnabled ?? initialNfcEnabled ?? false}
             onAlreadyPaidFinalize={(cfg) => handleFinalizeAdvanceInPlace(currentManifest, cfg)}
           />
         )}
@@ -721,12 +735,67 @@ function CapsuleScreen({
   const [storageOption, setStorageOption] = useState<0 | 100 | 200>(0);
   const [consentChecked, setConsentChecked] = useState(false);
   const { user } = useAuth();
+  const { skus, formatEurFromCents } = usePricing();
+  const [promoInput, setPromoInput] = useState("");
+  const [appliedPromo, setAppliedPromo] = useState<{ code: string; discountCents: number; label: string } | null>(null);
+  const [promoMsg, setPromoMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [promoBusy, setPromoBusy] = useState(false);
+
   const variant = config.blobVariant ?? theme;
   const texts = capsuleTexts[variant] ?? capsuleTexts.deuil;
 
   const storageLabel = storageOption === 100 ? "1 an" : storageOption === 200 ? "2 ans" : null;
-  const totalLabel = storageOption === 0 ? "9,99 €" : storageOption === 100 ? "10,99 €" : "11,99 €";
-  const totalLabelBarred = storageOption === 0 ? "19,99 €" : storageOption === 100 ? "20,99 €" : "21,99 €";
+  const activeNumSku =
+    storageOption === 100
+      ? skus.numerique_1an
+      : storageOption === 200
+        ? skus.numerique_2ans
+        : skus.numerique_7j;
+  const subtotalCents = activeNumSku.effectivePriceCents;
+  const discountCents = appliedPromo ? Math.min(appliedPromo.discountCents, Math.max(0, subtotalCents - 50)) : 0;
+  const finalCents = subtotalCents - discountCents;
+  const totalLabel = formatEurFromCents(finalCents);
+  const totalLabelBarred = activeNumSku.isOnSale
+    ? formatEurFromCents(activeNumSku.basePriceCents)
+    : storageOption === 0
+      ? "19,99 €"
+      : storageOption === 100
+        ? "20,99 €"
+        : "21,99 €";
+
+  const handleApplyPromo = async () => {
+    const code = promoInput.trim();
+    if (!code) return;
+    setPromoBusy(true);
+    setPromoMsg(null);
+    try {
+      const res = await fetch("/api/pricing/validate-code", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          code,
+          productType: "numerique",
+          subtotalCents,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.valid) {
+        setAppliedPromo(null);
+        setPromoMsg({ ok: false, text: data.error || "Code invalide." });
+      } else {
+        setAppliedPromo({
+          code: data.code,
+          discountCents: data.discountCents,
+          label: data.label || data.code,
+        });
+        setPromoMsg({ ok: true, text: `Code ${data.code} appliqué (${data.label}).` });
+      }
+    } catch {
+      setPromoMsg({ ok: false, text: "Impossible de vérifier le code." });
+    } finally {
+      setPromoBusy(false);
+    }
+  };
 
   const executePay = async (activeUser: NonNullable<typeof user>) => {
     if (!consentChecked) return;
@@ -790,6 +859,8 @@ function CapsuleScreen({
           email: activeUser.email ?? "",
           coverPhotoName: coverPhoto?.name ?? null,
           manifest,
+          ...(appliedPromo ? { promoCode: appliedPromo.code } : {}),
+          expectedTotalCents: finalCents,
         }),
       });
       const data = await res.json();
@@ -994,6 +1065,47 @@ function CapsuleScreen({
           <span className="ekko-serif" style={{ fontSize: 13, color: "rgba(240,232,216,0.3)", textDecoration: "line-through" }}>{totalLabelBarred}</span>
           <span className="ekko-serif" style={{ fontSize: 24, color: config.accent, fontWeight: 300 }}>{totalLabel}</span>
         </div>
+        <div style={{ display: "flex", gap: 8, width: "100%", maxWidth: 320, marginTop: 4 }}>
+          <input
+            type="text"
+            value={promoInput}
+            onChange={(e) => setPromoInput(e.target.value.toUpperCase())}
+            placeholder="Code promo ou coupon unique"
+            style={{
+              flex: 1,
+              padding: "8px 12px",
+              borderRadius: 10,
+              background: "rgba(255,255,255,0.04)",
+              border: "1px solid rgba(255,255,255,0.12)",
+              color: "#f0e8d8",
+              fontFamily: "Georgia, serif",
+              fontSize: 12,
+              outline: "none",
+            }}
+          />
+          <button
+            type="button"
+            onClick={handleApplyPromo}
+            disabled={promoBusy || !promoInput.trim()}
+            style={{
+              padding: "8px 14px",
+              borderRadius: 10,
+              cursor: promoBusy ? "wait" : "pointer",
+              background: `${config.accent}22`,
+              border: `1px solid ${config.accent}55`,
+              color: "#f0e8d8",
+              fontFamily: "Georgia, serif",
+              fontSize: 12,
+            }}
+          >
+            {promoBusy ? "…" : "Appliquer"}
+          </button>
+        </div>
+        {promoMsg && (
+          <span className="ekko-serif" style={{ fontSize: 11, color: promoMsg.ok ? "#57c88a" : "#e07040" }}>
+            {promoMsg.text}
+          </span>
+        )}
       </motion.div>
 
       {/* Case de consentement — renonciation droit de rétractation */}

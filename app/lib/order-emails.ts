@@ -14,14 +14,19 @@ function escapeHtml(s: string): string {
 }
 
 // ─── Email client porte-clé ──────────────────────────────────────────────────
-export function buildKeychainEmail({ capsuleId, engraveName, format, shippingName, nfcEnabled = false, smartSearchEnabled = false }: {
-  capsuleId: string; engraveName: string; format: string; shippingName: string; nfcEnabled?: boolean; smartSearchEnabled?: boolean;
+export function buildKeychainEmail({ capsuleId, engraveName, format, shippingName, nfcEnabled = false, smartSearchEnabled = false, amountCents }: {
+  capsuleId: string; engraveName: string; format: string; shippingName: string; nfcEnabled?: boolean; smartSearchEnabled?: boolean; amountCents?: number;
 }): string {
   const safeEngrave = engraveName.trim() ? escapeHtml(engraveName.toUpperCase()) : "Sans prénom (QR code seul)";
   const safeShippingName = escapeHtml(shippingName);
   const safeCapsuleId = escapeHtml(capsuleId);
   const baseCents = nfcEnabled ? 2790 : 2490;
-  const totalEuros = ((baseCents + (smartSearchEnabled ? 300 : 0)) / 100).toFixed(2).replace(".", ",") + " €";
+  const effectiveTotalCents =
+    typeof amountCents === "number" && amountCents > 0
+      ? amountCents
+      : baseCents + (smartSearchEnabled ? 300 : 0);
+  const totalEuros = (effectiveTotalCents / 100).toFixed(2).replace(".", ",") + " €";
+  const keychainLinePrice = (Math.max(0, effectiveTotalCents - (smartSearchEnabled ? 300 : 0)) / 100).toFixed(2).replace(".", ",") + " €";
   const formatLabel: Record<string, string> = {
     "etiquette-rect":     "Rectangulaire · 50×30 mm",
     "etiquette-arrondie": "Arrondie · 50,8×31,8 mm",
@@ -48,7 +53,7 @@ export function buildKeychainEmail({ capsuleId, engraveName, format, shippingNam
                 <tr><td style="font-size:13px;color:rgba(240,232,216,0.5);padding:4px 0;">Prénom gravé</td><td style="font-size:13px;color:#f0e8d8;text-align:right;padding:4px 0;">${safeEngrave}</td></tr>
                 <tr><td style="font-size:13px;color:rgba(240,232,216,0.5);padding:4px 0;">Format</td><td style="font-size:13px;color:#f0e8d8;text-align:right;padding:4px 0;">${escapeHtml(formatLabel[format] ?? format)}</td></tr>
                 <tr><td style="font-size:13px;color:rgba(240,232,216,0.5);padding:4px 0;">Matière</td><td style="font-size:13px;color:#f0e8d8;text-align:right;padding:4px 0;">Bois naturel · Gravure laser</td></tr>
-                <tr><td style="font-size:13px;color:rgba(240,232,216,0.5);padding:4px 0;">Porte-clé</td><td style="font-size:13px;color:#f0e8d8;text-align:right;padding:4px 0;">${nfcEnabled ? "QR code + puce NFC au dos · 27,90 €" : "QR code gravé · 24,90 €"}</td></tr>
+                <tr><td style="font-size:13px;color:rgba(240,232,216,0.5);padding:4px 0;">Porte-clé</td><td style="font-size:13px;color:#f0e8d8;text-align:right;padding:4px 0;">${nfcEnabled ? `QR code + puce NFC au dos · ${keychainLinePrice}` : `QR code gravé · ${keychainLinePrice}`}</td></tr>
                 ${smartSearchEnabled ? `<tr><td style="font-size:13px;color:rgba(240,232,216,0.5);padding:4px 0;">Option IA</td><td style="font-size:13px;color:#f0e8d8;text-align:right;padding:4px 0;">Recherche intelligente &amp; chapitres · 3,00 €</td></tr>` : ""}
                 <tr><td style="font-size:13px;color:rgba(240,232,216,0.5);padding:4px 0;">Livraison</td><td style="font-size:13px;color:#f0e8d8;text-align:right;padding:4px 0;">5–7 jours ouvrés · Gratuite</td></tr>
                 <tr><td style="font-size:14px;font-weight:bold;color:#f0e8d8;padding:10px 0 4px;border-top:1px solid rgba(201,169,110,0.2);">Total réglé</td><td style="font-size:16px;font-weight:bold;color:#c9a96e;text-align:right;padding:10px 0 4px;border-top:1px solid rgba(201,169,110,0.2);">${totalEuros}</td></tr>
@@ -330,7 +335,7 @@ export async function sendKeychainOrderEmails({
         from: "VOSEKKO <ekko@vosekko.com>",
         to: customerEmail,
         subject: "Votre porte-clé VOSEKKO est en cours de fabrication ✦",
-        html: buildKeychainEmail({ capsuleId, engraveName, format, shippingName, nfcEnabled, smartSearchEnabled: amount >= (nfcEnabled ? 3090 : 2790) }),
+        html: buildKeychainEmail({ capsuleId, engraveName, format, shippingName, nfcEnabled, smartSearchEnabled: amount >= (nfcEnabled ? 3090 : 2790), amountCents: amount }),
       });
       if (error) console.error("[order-emails] email client ERREUR:", JSON.stringify(error));
       else console.log("[order-emails] email client envoyé →", customerEmail, "id:", data?.id);

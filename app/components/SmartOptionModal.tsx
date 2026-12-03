@@ -4,6 +4,7 @@ import { useState } from "react";
 import { motion } from "framer-motion";
 import dynamic from "next/dynamic";
 import SmartOptionShowcase from "./SmartOptionShowcase";
+import { usePricing } from "../lib/usePricing";
 
 const SmartScene3D = dynamic(() => import("./SmartScene3D"), { ssr: false });
 
@@ -54,10 +55,23 @@ export default function SmartOptionModal({
   const [nfcEnabled, setNfcEnabled] = useState(false);
   const [consentChecked, setConsentChecked] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const { skus, formatEurFromCents } = usePricing();
 
   const isPorteClef = variant === "porteClef";
-  const basePriceCents = isPorteClef ? (nfcEnabled ? 2790 : 2490) : 999 + storageOption;
-  const totalCents = basePriceCents + 300; // +3,00 € TTC Souvenirs intelligents
+  const qrCents = skus.porte_clef_qr.effectivePriceCents || 2490;
+  const nfcCents = skus.porte_clef_nfc.effectivePriceCents || 2790;
+  const num7jCents = skus.numerique_7j.effectivePriceCents || 999;
+  const num1anCents = skus.numerique_1an.effectivePriceCents || 1099;
+  const num2ansCents = skus.numerique_2ans.effectivePriceCents || 1199;
+  const smartOptCents = skus.option_smart.effectivePriceCents || 300;
+  const basePriceCents = isPorteClef
+    ? (nfcEnabled ? nfcCents : qrCents)
+    : storageOption === 100
+      ? num1anCents
+      : storageOption === 200
+        ? num2ansCents
+        : num7jCents;
+  const totalCents = basePriceCents + smartOptCents;
   const totalFormatted = (totalCents / 100).toFixed(2).replace(".", ",") + " €";
 
   const canPay =
@@ -352,7 +366,7 @@ export default function SmartOptionModal({
                         fontSize: 12,
                       }}
                     >
-                      QR code gravé · 24,90 €
+                      QR code gravé · {formatEurFromCents(qrCents)}
                     </button>
                     <button
                       type="button"
@@ -368,7 +382,7 @@ export default function SmartOptionModal({
                         fontSize: 12,
                       }}
                     >
-                      QR + NFC au dos · 27,90 €
+                      QR + NFC au dos · {formatEurFromCents(nfcCents)}
                     </button>
                   </div>
                 </div>
@@ -380,9 +394,9 @@ export default function SmartOptionModal({
                 </label>
                 <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
                   {([
-                    { value: 0 as const, label: "Conservation 7 jours (incluse)", price: "9,99 €" },
-                    { value: 100 as const, label: "Conservation 1 an", price: "10,99 € (+1 €)" },
-                    { value: 200 as const, label: "Conservation 2 ans", price: "11,99 € (+2 €)" },
+                    { value: 0 as const, label: "Conservation 7 jours (incluse)", price: formatEurFromCents(num7jCents) },
+                    { value: 100 as const, label: "Conservation 1 an", price: `${formatEurFromCents(num1anCents)} (+1 €)` },
+                    { value: 200 as const, label: "Conservation 2 ans", price: `${formatEurFromCents(num2ansCents)} (+2 €)` },
                   ]).map((opt) => (
                     <button
                       key={opt.value}

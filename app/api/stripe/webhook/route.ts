@@ -3,6 +3,7 @@ import Stripe from "stripe";
 import { Resend } from "resend";
 import { getCapsule, markCapsulePaid, markCapsulePaidAwaitingSelection, updateCapsule } from "../../../lib/capsules";
 import { buildKeychainEmail, buildAdminOrderEmail, generateLightBurnSVG, sendPushover, shortQrUrl } from "../../../lib/order-emails";
+import { finalizePromoRedemptionTransaction, releasePromoReservationTransaction } from "../../../lib/pricing";
 
 export const runtime = "nodejs";
 
@@ -148,6 +149,18 @@ export async function POST(req: NextRequest) {
 
     try {
       const existingCapsule = await getCapsule(capsuleId);
+      const promoCode = session.metadata?.promoCode || existingCapsule?.promoCode;
+
+      // Consommer de façon idempotente la réservation du coupon (même si un webhook précédent ou /claim a déjà marqué la capsule)
+      if (promoCode) {
+        await finalizePromoRedemptionTransaction({
+          codeRaw: promoCode,
+          capsuleId,
+          sessionId: session.id,
+          customerEmail,
+        }).catch((e) => console.error("[stripe/webhook] finalizePromoRedemption:", e));
+      }
+
       if (existingCapsule && existingCapsule.status !== "pending") {
         // Idempotence : déjà traitée par claim ou un webhook précédent
         return NextResponse.json({ received: true, idempotent: true });
@@ -206,7 +219,7 @@ export async function POST(req: NextRequest) {
         const nfcEnabled   = session.metadata?.nfcEnabled === "true";
         const smartSearchEnabled = session.metadata?.smartSearchEnabled === "true";
         const qrUrl       = shortQrUrl(capsuleId);
-        const amount      = session.amount_total ?? ((nfcEnabled ? 2790 : 2490) + (smartSearchEnabled ? 300 : 0));
+        const amount      = session.amount_total ?? existingCapsule?.billedAmountCents ?? ((nfcEnabled ? 2790 : 2490) + (smartSearchEnabled ? 300 : 0));
 
         if (isPorteClef) {
           // ── Email client porte-clé ──
@@ -215,7 +228,7 @@ export async function POST(req: NextRequest) {
               from: "VOSEKKO <ekko@vosekko.com>",
               to: customerEmail,
               subject: "Votre porte-clé VOSEKKO est en cours de fabrication ✦",
-              html: buildKeychainEmail({ capsuleId, engraveName, format, shippingName, nfcEnabled, smartSearchEnabled }),
+              html: buildKeychainEmail({ capsuleId, engraveName, format, shippingName, nfcEnabled, smartSearchEnabled, amountCents: amount }),
             }).catch((e: unknown) => console.error("[webhook] email client porteClef:", e));
           }
 
@@ -261,6 +274,19 @@ export async function POST(req: NextRequest) {
 
     } catch (err) {
       console.error("[stripe/webhook] error:", err);
+    }
+  }
+
+  // Libération automatique d'un coupon réservé lorsque le client abandonne sa session Stripe Checkout
+  if (event.type === "checkout.session.expired" || event.type === "checkout.session.async_payment_failed") {
+    const session = event.data.object as Stripe.Checkout.Session;
+    const capsuleId = session.metadata?.capsuleId;
+    const promoCode = session.metadata?.promoCode;
+    if (capsuleId && promoCode) {
+      await releasePromoReservationTransaction({
+        codeRaw: promoCode,
+        capsuleId,
+      }).catch((e) => console.error("[stripe/webhook] releasePromoReservation:", e));
     }
   }
 

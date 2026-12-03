@@ -359,7 +359,7 @@ export async function POST(_req: NextRequest, { params }: { params: Promise<{ id
       const origin = _req.headers.get("origin") ?? process.env.NEXT_PUBLIC_BASE_URL ?? "http://localhost:3000";
       const qrUrl = `${origin}/capsule/${capsuleId}`;
       const baseAmount = capsule.nfcEnabled ? 2790 : 2490;
-      const totalAmount = baseAmount + (capsule.smartSearchEnabled ? 300 : 0);
+      const totalAmount = capsule.billedAmountCents ?? (baseAmount + (capsule.smartSearchEnabled ? 300 : 0));
       await sendKeychainOrderEmails({
         capsuleId,
         engraveName: capsule.engraveName ?? "",
