@@ -560,6 +560,16 @@ export async function syncPublicPromoToMerchant(
   if (promo.kind !== "public" || !promo.syncToMerchantPromotions) {
     return { status: "not_synced", httpStatus: 0, promotionId, message: "Non destiné à Merchant Promotions." };
   }
+  // Le catalogue Google Merchant Center contient uniquement les porte-clés physiques :
+  // un code réservé exclusivement à la vocapsule numérique ne s'applique à aucun produit du catalogue Merchant.
+  if (!promo.appliesTo.includes("porteClef")) {
+    return {
+      status: "not_synced",
+      httpStatus: 0,
+      promotionId,
+      message: "Ce code ne s'applique qu'à la vocapsule numérique (hors catalogue physique Google Merchant).",
+    };
+  }
 
   const creds = resolveMerchantServiceAccount(stored);
   if (!creds.accountId || !creds.promotionDataSourceId || !creds.clientEmail || !creds.privateKey) {
@@ -585,10 +595,19 @@ export async function syncPublicPromoToMerchant(
 
     const nowMs = Date.now();
     const startMs = Date.parse(promo.startsAt);
-    // Si l'administrateur désactive le code promo, on force `endTime` à maintenant pour interrompre immédiatement sa diffusion sur Google.
     const effectiveEndIso = promo.active
       ? new Date(promo.endsAt).toISOString()
       : new Date(Math.max(startMs + 1000, nowMs)).toISOString();
+
+    // Adapter `productApplicability` et `itemIdInclusion` aux références réellement éligibles dans le catalogue Merchant :
+    // - Si `applicableSkuIds` cible une seule référence (QR seul ou NFC seul), on utilise `SPECIFIC_PRODUCTS` avec `itemIdInclusion` correspondant.
+    // - Si les deux références du catalogue sont éligibles, on cible explicitement `SPECIFIC_PRODUCTS` avec les deux `offerId` (`vosekko-porte-cle-qr`, `vosekko-porte-cle-qr-nfc`).
+    const eligibleOfferIds =
+      Array.isArray(promo.applicableSkuIds) && promo.applicableSkuIds.length === 1
+        ? promo.applicableSkuIds[0] === "porte_clef_nfc"
+          ? ["vosekko-porte-cle-qr-nfc"]
+          : ["vosekko-porte-cle-qr"]
+        : ["vosekko-porte-cle-qr", "vosekko-porte-cle-qr-nfc"];
 
     const body = {
       dataSource,
@@ -598,7 +617,8 @@ export async function syncPublicPromoToMerchant(
         targetCountry: "FR",
         redemptionChannel: ["ONLINE"],
         attributes: {
-          productApplicability: "ALL_PRODUCTS",
+          productApplicability: "SPECIFIC_PRODUCTS",
+          itemIdInclusion: eligibleOfferIds,
           offerType: "GENERIC_CODE",
           genericRedemptionCode: promo.code,
           longTitle: (promo.longTitle || defaultTitle).slice(0, 60),
@@ -647,15 +667,8 @@ export async function syncPublicPromoToMerchant(
       };
     }
 
-    if (!promo.active) {
-      return {
-        status: "processed",
-        httpStatus: status,
-        promotionId,
-        message: "Désactivation répercutée auprès de Google Merchant Promotions.",
-      };
-    }
-
+    // Ne jamais annoncer une désactivation (ou une activation) comme effective (`processed`/`live`) avant confirmation par `promotionStatus` de Google :
+    // tant que Google n'a pas traité la mise à jour, l'état renvoyé par `promotions:insert` est `"transmitted"`.
     const promoStatus = (json.promotionStatus ?? {}) as Record<string, unknown>;
     const dests = Array.isArray(promoStatus.destinationStatuses)
       ? (promoStatus.destinationStatuses as Array<Record<string, unknown>>)
@@ -668,7 +681,14 @@ export async function syncPublicPromoToMerchant(
       else if (s === "REJECTED" || s === "DISAPPROVED") state = "disapproved";
       else if (s === "UNDER_REVIEW" || s === "PENDING") state = "processed";
     }
-    return { status: state, httpStatus: status, promotionId };
+    return {
+      status: state,
+      httpStatus: status,
+      promotionId,
+      message: !promo.active
+        ? `Demande de clôture transmise à Google Merchant Promotions (statut Google actuel : ${state}).`
+        : undefined,
+    };
   } catch (err) {
     return {
       status: "error",

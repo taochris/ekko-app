@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import Stripe from "stripe";
 import { Resend } from "resend";
+import { getTrustedServerOrigin } from "../../../lib/adminAuth";
 import { getCapsule, markCapsulePaid, markCapsulePaidAwaitingSelection, updateCapsule } from "../../../lib/capsules";
 import { buildKeychainEmail, buildAdminOrderEmail, generateLightBurnSVG, sendPushover, shortQrUrl } from "../../../lib/order-emails";
 import { finalizePromoRedemptionTransaction, releasePromoReservationTransaction } from "../../../lib/pricing";
@@ -142,7 +143,7 @@ export async function POST(req: NextRequest) {
     }
 
     const isPorteClef = session.metadata?.productType === "porteClef";
-    const origin = process.env.NEXT_PUBLIC_BASE_URL ?? `https://${req.headers.get("host")}`;
+    const origin = getTrustedServerOrigin();
 
     // ── Adresse & téléphone Stripe ──
     type ShippingDetails = { name?: string; address?: { line1?: string; line2?: string; postal_code?: string; city?: string; country?: string } };
@@ -161,14 +162,15 @@ export async function POST(req: NextRequest) {
       const existingCapsule = await getCapsule(capsuleId);
       const promoCode = session.metadata?.promoCode || existingCapsule?.promoCode;
 
-      // Consommer de façon idempotente la réservation du coupon (même si un webhook précédent ou /claim a déjà marqué la capsule)
+      // Consommer de façon idempotente la réservation du coupon.
+      // Ne JAMAIS masquer une erreur de persistance : si la transaction échoue, renvoyer HTTP 500 pour que Stripe relance automatiquement le webhook.
       if (promoCode) {
         await finalizePromoRedemptionTransaction({
           codeRaw: promoCode,
           capsuleId,
           sessionId: session.id,
           customerEmail,
-        }).catch((e) => console.error("[stripe/webhook] finalizePromoRedemption:", e));
+        });
       }
 
       if (existingCapsule && existingCapsule.status !== "pending") {
@@ -284,19 +286,30 @@ export async function POST(req: NextRequest) {
 
     } catch (err) {
       console.error("[stripe/webhook] error:", err);
+      return NextResponse.json(
+        { error: (err as Error).message || "Erreur serveur webhook" },
+        { status: 500 }
+      );
     }
   }
 
   // Libération automatique d'un coupon réservé lorsque le client abandonne sa session Stripe Checkout
+  // (vérifie d'abord que la session n'est pas marquée payée par un webhook retardé hors ordre)
   if (event.type === "checkout.session.expired" || event.type === "checkout.session.async_payment_failed") {
     const session = event.data.object as Stripe.Checkout.Session;
     const capsuleId = session.metadata?.capsuleId;
     const promoCode = session.metadata?.promoCode;
-    if (capsuleId && promoCode) {
-      await releasePromoReservationTransaction({
-        codeRaw: promoCode,
-        capsuleId,
-      }).catch((e) => console.error("[stripe/webhook] releasePromoReservation:", e));
+    if (capsuleId && promoCode && session.payment_status !== "paid") {
+      try {
+        await releasePromoReservationTransaction({
+          codeRaw: promoCode,
+          capsuleId,
+          sessionId: session.id,
+        });
+      } catch (err) {
+        console.error("[stripe/webhook] releasePromoReservation error:", err);
+        return NextResponse.json({ error: (err as Error).message }, { status: 500 });
+      }
     }
   }
 

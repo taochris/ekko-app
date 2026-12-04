@@ -67,6 +67,7 @@ export interface PromoCodeDoc {
   discountType: "amount" | "percent"; // "amount" en centimes, "percent" en %
   value: number;
   appliesTo: Array<"porteClef" | "numerique">;
+  applicableSkuIds?: Array<"porte_clef_qr" | "porte_clef_nfc">; // optionnel : restreindre un code porte-clé à une variante précise
   minAmountCents: number;
   startsAt: string; // ISO
   endsAt: string;   // ISO

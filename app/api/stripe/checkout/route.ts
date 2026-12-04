@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import Stripe from "stripe";
-import { verifyAdminRequest } from "../../../lib/adminAuth";
+import { getTrustedServerOrigin, verifyAdminRequest } from "../../../lib/adminAuth";
+import { executeAdminTestBypassClaim } from "../../../lib/adminTestBypass";
 import { createCapsule, updateCapsule } from "../../../lib/capsules";
 import {
   attachSessionToPromoReservation,
@@ -37,7 +38,7 @@ export async function POST(req: NextRequest) {
       expectedTotalCents,
     } = await req.json();
 
-    const origin = req.headers.get("origin") ?? process.env.NEXT_PUBLIC_BASE_URL ?? "http://localhost:3000";
+    const origin = getTrustedServerOrigin();
     const isPorteClef = product === "porteClef";
     const withNfc = isPorteClef && nfcEnabled === true;
     const withSmartSearch = smartSearchEnabled === true;
@@ -81,9 +82,10 @@ export async function POST(req: NextRequest) {
     // Ne fait jamais confiance au seul champ `uid` du body.
     let isVerifiedAdminBypass = false;
     let verifiedAdminUid = "";
+    let verifiedAdminEmail = "";
     if (devBypass === true) {
       const adminCheck = await verifyAdminRequest(req);
-      if (!adminCheck.ok) {
+      if (!adminCheck.ok || !adminCheck.uid) {
         return NextResponse.json(
           {
             error:
@@ -93,7 +95,8 @@ export async function POST(req: NextRequest) {
         );
       }
       isVerifiedAdminBypass = true;
-      verifiedAdminUid = adminCheck.uid ?? String(uid || "admin");
+      verifiedAdminUid = adminCheck.uid;
+      verifiedAdminEmail = adminCheck.email ?? "";
     }
 
     // 1. Si un code promo est fourni lors d'un test administrateur, le valider en lecture seule SANS réserver ni consommer le coupon client
@@ -191,14 +194,19 @@ export async function POST(req: NextRequest) {
     } as Record<string, unknown>);
 
     // 5. Contournement Stripe pour l'administrateur authentifié :
-    // déclenche dev-claim en transmettant l'en-tête Authorization Bearer vérifié, sans consommer les coupons clients.
+    // appelle directement la fonction serveur partagée `executeAdminTestBypassClaim` (aucun appel HTTP interne ni en-tête navigateur),
+    // vérifie le succès effectif de la persistance avant de répondre, et ne consomme jamais les coupons clients.
     if (isVerifiedAdminBypass) {
-      const authHeader = req.headers.get("authorization") ?? "";
-      await fetch(`${origin}/api/capsules/${capsuleId}/dev-claim`, {
-        method: "POST",
-        headers: authHeader ? { Authorization: authHeader } : {},
+      const bypassResult = await executeAdminTestBypassClaim({
+        capsuleId,
+        adminUid: verifiedAdminUid,
+        adminEmail: verifiedAdminEmail,
       });
-      return NextResponse.json({ capsuleId, isTestOrder: true });
+      return NextResponse.json({
+        capsuleId,
+        isTestOrder: true,
+        status: bypassResult.status,
+      });
     }
 
     // 6. Création de la session Stripe Checkout avec égalité stricte `sum(lineItems) === finalTotalCents`
@@ -302,14 +310,23 @@ export async function POST(req: NextRequest) {
       throw stripeErr;
     }
 
-    // 7. Associer la réservation du coupon et la capsule au véritable identifiant de session Stripe (`session.id`)
-    await updateCapsule(capsuleId, { sessionId: session.id }).catch(() => {});
-    if (couponReserved && appliedCode) {
-      await attachSessionToPromoReservation({
-        codeRaw: appliedCode,
-        capsuleId,
-        sessionId: session.id,
-      }).catch(() => {});
+    // 7. Associer la réservation du coupon et la capsule au véritable identifiant de session Stripe (`session.id`).
+    // Si l'association échoue (ex: panne Firestore), annuler immédiatement la session Stripe et libérer la réservation pour ne jamais laisser un état incohérent.
+    try {
+      await updateCapsule(capsuleId, { sessionId: session.id });
+      if (couponReserved && appliedCode) {
+        await attachSessionToPromoReservation({
+          codeRaw: appliedCode,
+          capsuleId,
+          sessionId: session.id,
+        });
+      }
+    } catch (persistErr) {
+      await stripe.checkout.sessions.expire(session.id).catch(() => {});
+      if (couponReserved && appliedCode) {
+        await releasePromoReservationTransaction({ codeRaw: appliedCode, capsuleId }).catch(() => {});
+      }
+      throw persistErr;
     }
 
     return NextResponse.json({ url: session.url, capsuleId });

@@ -4,6 +4,7 @@ import { spawn } from "child_process";
 import os from "os";
 import path from "path";
 import { getAdminBucket } from "../../../../lib/firebaseAdmin";
+import { getTrustedServerOrigin } from "../../../../lib/adminAuth";
 import {
   getCapsule,
   getExpirationDate,
@@ -356,7 +357,7 @@ export async function POST(_req: NextRequest, { params }: { params: Promise<{ id
       capsule.shippingStatus !== "shipped"
     ) {
       await updateCapsule(capsuleId, { shippingStatus: "to_engrave" }).catch(() => {});
-      const origin = _req.headers.get("origin") ?? process.env.NEXT_PUBLIC_BASE_URL ?? "http://localhost:3000";
+      const origin = getTrustedServerOrigin();
       const qrUrl = `${origin}/capsule/${capsuleId}`;
       const baseAmount = capsule.nfcEnabled ? 2790 : 2490;
       const totalAmount = capsule.billedAmountCents ?? (baseAmount + (capsule.smartSearchEnabled ? 300 : 0));
