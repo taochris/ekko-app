@@ -18,6 +18,9 @@ service cloud.firestore {
     match /promo_codes/{code} {
       allow read, write: if false;
     }
+    match /promo_active_reservations/{capsuleId} {
+      allow read, write: if false;
+    }
     match /pricing_sync_queue/{jobId} {
       allow read, write: if false;
     }

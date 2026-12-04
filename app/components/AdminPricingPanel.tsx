@@ -279,7 +279,8 @@ export default function AdminPricingPanel({ accent }: { accent: string }) {
             appliesTo,
             startsAt: promoStartsLocal,
             endsAt: promoEndsLocal,
-            syncToMerchantPromotions: !generateSingleUse && promoKind === "public" && promoSyncMerchant,
+            syncToMerchantPromotions:
+              !generateSingleUse && promoKind === "public" && promoAppliesPorteClef && promoSyncMerchant,
             longTitle: promoLongTitle,
           },
         }),
@@ -933,15 +934,15 @@ export default function AdminPricingPanel({ accent }: { accent: string }) {
                     <input type="checkbox" checked={promoAppliesNumerique} onChange={(e) => setPromoAppliesNumerique(e.target.checked)} style={{ accentColor: accent }} />
                     Vocapsule numérique
                   </label>
-                  {promoKind === "public" && (
+                  {promoKind === "public" && promoAppliesPorteClef && (
                     <label className="ekko-serif" style={{ fontSize: 12, color: "rgba(240,232,216,0.75)", display: "flex", alignItems: "center", gap: 6 }}>
                       <input type="checkbox" checked={promoSyncMerchant} onChange={(e) => setPromoSyncMerchant(e.target.checked)} style={{ accentColor: accent }} />
-                      Publier sur Google Merchant Promotions API v1
+                      Publier sur Google Merchant Promotions API v1 (porte-clés)
                     </label>
                   )}
                 </div>
 
-                {promoKind === "public" && promoSyncMerchant && (
+                {promoKind === "public" && promoAppliesPorteClef && promoSyncMerchant && (
                   <input
                     type="text"
                     value={promoLongTitle}
