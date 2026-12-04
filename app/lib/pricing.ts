@@ -41,6 +41,7 @@ export interface ActivePromoReservationDoc {
   customerEmail?: string;
   reservedAt: string;
   expiresAt: string;
+  nextCheckAt: string; // ISO : utilisé pour trier par prochaine date de vérification (.orderBy("nextCheckAt", "asc"))
   updatedAt: string;
 }
 
@@ -975,6 +976,93 @@ function countActiveReservations(
  * - Si l'appel à Stripe échoue (erreur réseau / timeout), NE LIBÈRE JAMAIS la réservation : on attend la confirmation réelle de l'état de la session.
  * - Si une réservation orpheline sans `sessionId` a dépassé son échéance depuis plus de 10 minutes (la création de session Stripe n'avait pas abouti), elle peut être libérée.
  */
+/**
+ * Confirme auprès de Stripe l'état final d'une session associée à une réservation de coupon :
+ * - Si la session est payée (`payment_status === "paid"`), consomme définitivement le coupon.
+ * - Si la session est déjà `status === "expired"` et non payée, libère la réservation.
+ * - Si la session est encore `status === "open"` alors que l'échéance locale est dépassée, tente de l'expirer sur Stripe (`stripe.checkout.sessions.expire`)
+ *   SANS ignorer une éventuelle erreur : la réservation n'est libérée QUE SI Stripe confirme formellement que la session est désormais `"expired"`
+ *   et ne peut plus être payée. Si la session a été payée entre-temps pendant l'appel à `expire()`, la relit et consomme le coupon.
+ */
+async function confirmAndSettleStripePromoSession(params: {
+  stripe: Stripe;
+  code: string;
+  capsuleId: string;
+  sessionId: string;
+  customerEmail?: string;
+  isPastExpiry: boolean;
+}): Promise<"consumed" | "released" | "deferred"> {
+  const { stripe, code, capsuleId, sessionId, customerEmail, isPastExpiry } = params;
+  const session = await stripe.checkout.sessions.retrieve(sessionId);
+
+  if (session.payment_status === "paid") {
+    await finalizePromoRedemptionTransaction({
+      codeRaw: code,
+      capsuleId,
+      sessionId,
+      customerEmail: session.customer_details?.email ?? customerEmail,
+    });
+    return "consumed";
+  }
+
+  if (session.status === "expired") {
+    await releasePromoReservationTransaction({
+      codeRaw: code,
+      capsuleId,
+      sessionId,
+    });
+    return "released";
+  }
+
+  if (session.status === "open" && isPastExpiry) {
+    try {
+      const expiredSession = await stripe.checkout.sessions.expire(sessionId);
+      if (expiredSession.payment_status === "paid") {
+        await finalizePromoRedemptionTransaction({
+          codeRaw: code,
+          capsuleId,
+          sessionId,
+          customerEmail: expiredSession.customer_details?.email ?? customerEmail,
+        });
+        return "consumed";
+      }
+      if (expiredSession.status !== "expired") {
+        return "deferred";
+      }
+      await releasePromoReservationTransaction({
+        codeRaw: code,
+        capsuleId,
+        sessionId,
+      });
+      return "released";
+    } catch (expireErr) {
+      // Ne JAMAIS ignorer l'échec de `sessions.expire()` pour libérer à l'aveugle :
+      // relire la session au cas où elle viendrait d'être payée ou d'expirer à la seconde près ; sinon différer.
+      const recheck = await stripe.checkout.sessions.retrieve(sessionId);
+      if (recheck.payment_status === "paid") {
+        await finalizePromoRedemptionTransaction({
+          codeRaw: code,
+          capsuleId,
+          sessionId,
+          customerEmail: recheck.customer_details?.email ?? customerEmail,
+        });
+        return "consumed";
+      }
+      if (recheck.status === "expired") {
+        await releasePromoReservationTransaction({
+          codeRaw: code,
+          capsuleId,
+          sessionId,
+        });
+        return "released";
+      }
+      throw expireErr;
+    }
+  }
+
+  return "deferred";
+}
+
 export async function verifyExpiredReservationsForCodeWithStripe(
   codeRaw: string,
   now = new Date()
@@ -998,29 +1086,18 @@ export async function verifyExpiredReservationsForCodeWithStripe(
     if (resv.sessionId) {
       if (!stripe) continue; // Sans client Stripe, impossible de confirmer : on ne libère pas
       try {
-        const session = await stripe.checkout.sessions.retrieve(resv.sessionId);
-        if (session.payment_status === "paid") {
-          await finalizePromoRedemptionTransaction({
-            codeRaw: code,
-            capsuleId,
-            sessionId: resv.sessionId,
-            customerEmail: session.customer_details?.email ?? resv.customerEmail,
-          });
-        } else if (session.status === "expired" || session.payment_status === "unpaid") {
-          // Si la session est encore "open" côté Stripe bien que notre hold local soit dépassé, on l'expire proprement avant de libérer
-          if (session.status === "open") {
-            await stripe.checkout.sessions.expire(resv.sessionId).catch(() => {});
-          }
-          await releasePromoReservationTransaction({
-            codeRaw: code,
-            capsuleId,
-            sessionId: resv.sessionId,
-          });
-        }
+        await confirmAndSettleStripePromoSession({
+          stripe,
+          code,
+          capsuleId,
+          sessionId: resv.sessionId,
+          customerEmail: resv.customerEmail,
+          isPastExpiry: true,
+        });
       } catch (err) {
-        // RÈGLE CRITIQUE : ne JAMAIS libérer une réservation si la consultation de Stripe échoue.
+        // RÈGLE CRITIQUE : ne JAMAIS libérer une réservation si la consultation ou l'expiration Stripe échoue.
         console.warn(
-          `[pricing] Consultation Stripe échouée pour la session ${resv.sessionId} (code ${code}) — réservation conservée:`,
+          `[pricing] Consultation/expiration Stripe échouée pour la session ${resv.sessionId} (code ${code}) — réservation conservée:`,
           (err as Error).message
         );
       }
@@ -1198,13 +1275,15 @@ export async function reservePromoCodeTransaction(params: {
     });
 
     // Indexer la réservation active dans la collection dédiée `promo_active_reservations`
-    // pour que la réconciliation périodique n'ait jamais à scanner les milliers de documents de `promo_codes`.
+    // avec `nextCheckAt` (+5 min) pour trier par prochaine date de vérification et ne jamais bloquer la file au-delà de 40 documents.
+    const nextCheckAtIso = new Date(nowMs + 5 * 60_000).toISOString();
     const activeIndexDoc: ActivePromoReservationDoc = {
       capsuleId: params.capsuleId,
       code,
       customerEmail: params.customerEmail ?? "",
       reservedAt: nowIso,
       expiresAt: expiresAtIso,
+      nextCheckAt: nextCheckAtIso,
       updatedAt: nowIso,
     };
     tx.set(activeResRef, activeIndexDoc);
@@ -1249,7 +1328,8 @@ export async function attachSessionToPromoReservation(params: {
     if (!existing) {
       throw new Error(`Aucune réservation trouvée pour la capsule ${params.capsuleId} sur le code ${code}.`);
     }
-    const nowIso = new Date().toISOString();
+    const nowMs = Date.now();
+    const nowIso = new Date(nowMs).toISOString();
     reservations[params.capsuleId] = {
       ...existing,
       sessionId: params.sessionId,
@@ -1265,6 +1345,7 @@ export async function attachSessionToPromoReservation(params: {
         customerEmail: existing.customerEmail ?? "",
         reservedAt: existing.reservedAt,
         expiresAt: existing.expiresAt,
+        nextCheckAt: new Date(nowMs + 5 * 60_000).toISOString(),
         updatedAt: nowIso,
       },
       { merge: true }
@@ -1420,9 +1501,12 @@ export function parseSaleStateFingerprint(
 
 /**
  * Réconciliation automatique des réservations de coupons avec l'API Stripe :
- * - N'interroge JAMAIS toute la collection `promo_codes` (qui peut contenir des milliers de coupons individuels distribués sur les réseaux sociaux).
- * - Utilise exclusivement la collection d'index dédiée `promo_active_reservations` (limite de 40 réservations actives par passage).
- * - Ne libère JAMAIS une réservation simplement parce que la consultation de Stripe échoue : attend toujours la confirmation par Stripe de l'état réel de la session (`status === "expired"` ou `payment_status === "paid"`).
+ * - N'interroge JAMAIS toute la collection `promo_codes`.
+ * - Utilise la collection d'index `promo_active_reservations` triée par `nextCheckAt` croissant (`orderBy("nextCheckAt", "asc").limit(40)`)
+ *   et repousse `nextCheckAt` (+5 min) lorsqu'une réservation est encore en cours de paiement afin que la limite de 40 documents
+ *   ne bloque jamais le traitement des réservations suivantes (rotation équitable).
+ * - Ne libère JAMAIS une réservation si la consultation de Stripe ou `stripe.checkout.sessions.expire()` échoue :
+ *   la libération n'intervient qu'après confirmation que la session ne peut plus être payée.
  */
 export async function reconcileStalePromoReservationsWithStripe(now = new Date()): Promise<{
   reconciledConsumed: number;
@@ -1437,62 +1521,80 @@ export async function reconcileStalePromoReservationsWithStripe(now = new Date()
     const db = getAdminFirestore();
     const activeSnap = await db
       .collection(PROMO_ACTIVE_RESERVATIONS_COLLECTION)
+      .orderBy("nextCheckAt", "asc")
       .limit(40)
       .get();
     if (activeSnap.empty) return { reconciledConsumed, reconciledReleased };
 
     const stripe = new Stripe(stripeKey, { apiVersion: "2026-03-25.dahlia" });
     const nowMs = now.getTime();
+    const nowIso = now.toISOString();
 
     for (const doc of activeSnap.docs) {
       const resv = doc.data() as ActivePromoReservationDoc;
       if (!resv || !resv.capsuleId || !resv.code) continue;
-      const reservedAtMs = Date.parse(resv.reservedAt);
+      const nextCheckMs = resv.nextCheckAt ? Date.parse(resv.nextCheckAt) : 0;
       const expiresAtMs = Date.parse(resv.expiresAt);
-      const isOldEnough = !Number.isNaN(reservedAtMs) && nowMs - reservedAtMs >= 5 * 60_000;
       const isPastExpiry = !Number.isNaN(expiresAtMs) && nowMs >= expiresAtMs;
+      const isDueForCheck = isPastExpiry || Number.isNaN(nextCheckMs) || nextCheckMs <= nowMs;
 
-      if (!isOldEnough && !isPastExpiry) continue;
+      if (!isDueForCheck) continue;
 
       if (resv.sessionId) {
         try {
-          const session = await stripe.checkout.sessions.retrieve(resv.sessionId);
-          if (session.payment_status === "paid") {
-            await finalizePromoRedemptionTransaction({
-              codeRaw: resv.code,
-              capsuleId: resv.capsuleId,
-              sessionId: resv.sessionId,
-              customerEmail: session.customer_details?.email ?? resv.customerEmail,
-            });
+          const outcome = await confirmAndSettleStripePromoSession({
+            stripe,
+            code: resv.code,
+            capsuleId: resv.capsuleId,
+            sessionId: resv.sessionId,
+            customerEmail: resv.customerEmail,
+            isPastExpiry,
+          });
+          if (outcome === "consumed") {
             reconciledConsumed++;
-            continue;
-          }
-          if (session.status === "expired" || (isPastExpiry && session.payment_status === "unpaid")) {
-            if (session.status === "open" && isPastExpiry) {
-              await stripe.checkout.sessions.expire(resv.sessionId).catch(() => {});
-            }
-            await releasePromoReservationTransaction({
-              codeRaw: resv.code,
-              capsuleId: resv.capsuleId,
-              sessionId: resv.sessionId,
-            });
+          } else if (outcome === "released") {
             reconciledReleased++;
+          } else {
+            // La session est toujours "open" et non expirée : avancer `nextCheckAt` de 5 minutes (ou à `expiresAt`)
+            // pour placer ce document en fin de file et permettre aux réservations suivantes d'être traitées.
+            const nextMs = !Number.isNaN(expiresAtMs)
+              ? Math.min(expiresAtMs, nowMs + 5 * 60_000)
+              : nowMs + 5 * 60_000;
+            await doc.ref
+              .update({
+                nextCheckAt: new Date(Math.max(nowMs + 30_000, nextMs)).toISOString(),
+                updatedAt: nowIso,
+              })
+              .catch(() => {});
           }
         } catch (stripeErr) {
-          // RÈGLE CRITIQUE : ne JAMAIS libérer une réservation si la consultation de Stripe échoue.
-          // La réservation reste dans `promo_active_reservations` jusqu'à ce que Stripe réponde.
+          // En cas d'erreur réseau/API Stripe ou d'échec de `sessions.expire()` :
+          // NE JAMAIS libérer la réservation, et décaler `nextCheckAt` de 60 s pour ne pas bloquer la tête de file.
           console.warn(
             `[pricing] Réconciliation Stripe différée pour session ${resv.sessionId} (capsule ${resv.capsuleId}):`,
             (stripeErr as Error).message
           );
+          await doc.ref
+            .update({
+              nextCheckAt: new Date(nowMs + 60_000).toISOString(),
+              updatedAt: nowIso,
+            })
+            .catch(() => {});
         }
       } else if (isPastExpiry && nowMs - expiresAtMs >= 10 * 60_000) {
-        // Réservation orpheline sans sessionId (aucune session Stripe n'a pu être attachée) et expirée depuis >10 min
+        // Réservation orpheline sans sessionId (aucune session Stripe n'a jamais pu être attachée) et expirée depuis >10 min
         await releasePromoReservationTransaction({
           codeRaw: resv.code,
           capsuleId: resv.capsuleId,
         }).catch(() => {});
         reconciledReleased++;
+      } else {
+        await doc.ref
+          .update({
+            nextCheckAt: new Date(nowMs + 2 * 60_000).toISOString(),
+            updatedAt: nowIso,
+          })
+          .catch(() => {});
       }
     }
   } catch (err) {
