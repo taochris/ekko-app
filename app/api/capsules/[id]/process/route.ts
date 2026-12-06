@@ -303,7 +303,7 @@ export async function POST(_req: NextRequest, { params }: { params: Promise<{ id
     const mergedBuf = await fs.readFile(outputPath);
     console.log("[capsule/process] fusion OK, taille:", mergedBuf.byteLength, "ext:", ext, "bookmarks:", computedBookmarks.length);
 
-    // 4. Upload final
+    // 4. Upload final (privé dans Google Cloud Storage ; accès contrôlé via URL signée temporaire et /api/storage/echo)
     const echoId = crypto.randomUUID();
     const createdAt = new Date();
     const expires = getExpirationDate(capsule.productType, capsule.storageOption, createdAt);
@@ -326,8 +326,7 @@ export async function POST(_req: NextRequest, { params }: { params: Promise<{ id
         },
       },
     });
-    await destFile.makePublic();
-    const audioUrl = `https://storage.googleapis.com/${bucket.name}/${destPath}`;
+    const audioUrl = `/api/storage/proxy?echoId=${encodeURIComponent(echoId)}`;
 
     // Sauvegarder les marque-pages dans le dossier de la vocapsule sur Firebase Storage
     if (computedBookmarks.length > 0) {

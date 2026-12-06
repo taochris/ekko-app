@@ -1,18 +1,12 @@
 import { NextResponse } from "next/server";
-import {
-  getPublicPricingSnapshot,
-  maybeProcessTransitionsOnPublicRead,
-} from "../../lib/pricing";
+import { getPublicPricingSnapshot } from "../../lib/pricing";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 export async function GET() {
-  try {
-    await maybeProcessTransitionsOnPublicRead();
-  } catch (err) {
-    console.warn("[api/pricing] transition check warning:", (err as Error).message);
-  }
+  // Consultation publique pure : lit les tarifs et calcule les promotions actives à la seconde près
+  // sans déclencher la réconciliation complète, Google Merchant ni Stripe.
   const snapshot = await getPublicPricingSnapshot();
   return NextResponse.json(snapshot, {
     headers: {

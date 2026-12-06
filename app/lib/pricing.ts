@@ -91,21 +91,17 @@ export interface SyncQueueJob {
   updatedAt: string;
 }
 
-// Cache mémoire court (15 secondes) pour limiter les lectures Firestore sur les pages publiques tout en étant invalidé immédiatement lors d'un changement admin
+// Cache mémoire court (15 secondes) pour limiter les lectures Firestore sur les pages publiques tout en étant invalidé immédiatement lors d'un changement admin.
+// Note : `getPublicPricingSnapshot(now)` réévalue systématiquement les dates `startsAt` / `endsAt` avec l'horloge `now` à chaque requête,
+// de sorte qu'une promotion programmée commence et se termine à la seconde exacte sur le site VOSEKKO, même lorsque `cfg` provient de ce cache mémoire.
 let serverPricingCache: {
   cfg: PricingConfigDoc;
   history: PricingHistoryEntry[];
   expiresAtMs: number;
 } | null = null;
 
-// Limite l'exécution de la réconciliation complète (`processDueScheduledTransitionsAndQueue`) lors des lectures publiques
-// à au plus 1 fois toutes les 60 secondes par instance, sauf lorsqu'une transition d'état de promotion est détectée à la seconde près.
-let lastBackgroundCheckAtMs = 0;
-let lastObservedFingerprint = "";
-
 export function invalidateServerPricingMemoryCache(): void {
   serverPricingCache = null;
-  lastBackgroundCheckAtMs = 0;
 }
 
 /**
@@ -1633,21 +1629,6 @@ export async function reconcileStalePromoReservationsWithStripe(now = new Date()
  * 3. Le renouvellement automatique indépendant des deux références Google Merchant (`porte_clef_qr` ET `porte_clef_nfc`) avant l'expiration des 30 jours (seuil de 24 jours)
  * 4. La réconciliation automatique des réservations de coupons avec Stripe
  */
-export async function maybeProcessTransitionsOnPublicRead(now = new Date()): Promise<void> {
-  const snapshot = await getPublicPricingSnapshot(now);
-  const fp = computeSaleStateFingerprint(snapshot);
-  const nowMs = now.getTime();
-  const fpChanged = Boolean(lastObservedFingerprint && lastObservedFingerprint !== fp);
-  const cooldownElapsed = nowMs - lastBackgroundCheckAtMs >= 60_000;
-
-  if (!fpChanged && !cooldownElapsed) {
-    return;
-  }
-  lastObservedFingerprint = fp;
-  lastBackgroundCheckAtMs = nowMs;
-  await processDueScheduledTransitionsAndQueue(now);
-}
-
 export async function processDueScheduledTransitionsAndQueue(now = new Date()): Promise<{
   transitionDetected: boolean;
   retriedJobs: number;

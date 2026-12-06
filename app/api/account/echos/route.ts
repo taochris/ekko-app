@@ -61,7 +61,6 @@ export async function GET(req: NextRequest) {
       // Ancien format : echos/{echoId}/audio.mp4 → parts[1]
       const echoId = parts.length === 4 ? parts[2] : parts[1];
       const expiresAt = String(meta.expiresAt ?? "");
-      const expired = expiresAt ? new Date(expiresAt) < new Date() : false;
       const storageOption = parseInt(String(meta.storageOption ?? "0"), 10);
       return {
         echoId,
@@ -70,7 +69,7 @@ export async function GET(req: NextRequest) {
         accentColor: String(meta.accentColor ?? "#c9a96e"),
         storageOption,
         expiresAt: expiresAt || null,
-        expired,
+        expired: false,
         createdApprox: meta.createdAt ? String(meta.createdAt) : expiresAt
           ? (() => {
               const exp = new Date(expiresAt).getTime();
@@ -86,25 +85,50 @@ export async function GET(req: NextRequest) {
         smartSearchEnabled: false,
         paidAt: null as string | null,
       };
-    }).filter((e) => !e.expired);
+    });
 
-    // Joindre les données Firestore pour récupérer paidAt et productType
+    // Joindre les données Firestore pour récupérer paidAt, productType, et la date d'expiration contractuelle (notamment les 20 ans des porte-clés)
     const capsuleIds = rawEchos.map((e) => e.capsuleId).filter(Boolean);
     if (capsuleIds.length > 0) {
       const db = getFirestore();
       const snaps = await Promise.all(capsuleIds.map((id) => db.collection("capsules").doc(id).get()));
-      const capsuleMap: Record<string, { productType?: string; nfcEnabled?: boolean; smartSearchEnabled?: boolean; paidAt?: string | null }> = {};
+      const capsuleMap: Record<
+        string,
+        {
+          productType?: string;
+          nfcEnabled?: boolean;
+          smartSearchEnabled?: boolean;
+          paidAt?: string | null;
+          readyAt?: string | null;
+          expiresAt?: string | null;
+          status?: string;
+        }
+      > = {};
       snaps.forEach((snap) => {
         if (snap.exists) {
           const d = snap.data() ?? {};
           const pt = d.paidAt;
+          const rt = d.readyAt;
+          const paidAtIso =
+            pt && typeof pt === "object" && "toDate" in pt
+              ? (pt as { toDate: () => Date }).toDate().toISOString()
+              : typeof pt === "string"
+                ? pt
+                : null;
+          const readyAtIso =
+            rt && typeof rt === "object" && "toDate" in rt
+              ? (rt as { toDate: () => Date }).toDate().toISOString()
+              : typeof rt === "string"
+                ? rt
+                : null;
           capsuleMap[snap.id] = {
-            productType: d.productType ?? "numerique",
+            productType: d.productType ?? (d.engraveName || d.format || d.shippingStatus ? "porteClef" : "numerique"),
             nfcEnabled: d.nfcEnabled === true,
             smartSearchEnabled: d.smartSearchEnabled === true,
-            paidAt: pt && typeof pt === "object" && "toDate" in pt
-              ? (pt as { toDate: () => Date }).toDate().toISOString()
-              : typeof pt === "string" ? pt : null,
+            paidAt: paidAtIso,
+            readyAt: readyAtIso,
+            expiresAt: typeof d.expiresAt === "string" ? d.expiresAt : null,
+            status: typeof d.status === "string" ? d.status : undefined,
           };
         }
       });
@@ -115,11 +139,37 @@ export async function GET(req: NextRequest) {
           e.nfcEnabled = c.nfcEnabled ?? false;
           e.smartSearchEnabled = c.smartSearchEnabled ?? false;
           e.paidAt = c.paidAt ?? e.createdApprox;
+          if (c.status === "expired") {
+            e.expired = true;
+          }
+          // Si c'est un porte-clé physique, garantir l'affichage de la durée contractuelle de 20 ans
+          if (e.productType === "porteClef") {
+            const anchorIso = c.readyAt ?? c.paidAt ?? e.createdApprox;
+            if (anchorIso) {
+              const exp20 = new Date(anchorIso);
+              exp20.setUTCFullYear(exp20.getUTCFullYear() + 20);
+              const storedMs = c.expiresAt ? Date.parse(c.expiresAt) : 0;
+              e.expiresAt = new Date(Math.max(exp20.getTime(), Number.isNaN(storedMs) ? 0 : storedMs)).toISOString();
+            } else if (c.expiresAt) {
+              e.expiresAt = c.expiresAt;
+            }
+          } else if (c.expiresAt) {
+            e.expiresAt = c.expiresAt;
+          }
         }
       });
     }
 
-    const echos = rawEchos.map(({ capsuleId: _c, ...rest }) => rest);
+    const nowMs = Date.now();
+    const validEchos = rawEchos.filter((e) => {
+      if (e.expired) return false;
+      if (e.productType === "porteClef") return true;
+      if (!e.expiresAt) return true;
+      const expMs = Date.parse(e.expiresAt);
+      return Number.isNaN(expMs) || expMs > nowMs;
+    });
+
+    const echos = validEchos.map(({ capsuleId: _c, ...rest }) => rest);
     return NextResponse.json({ echos });
   } catch (err) {
     console.error("[account/echos]", err);

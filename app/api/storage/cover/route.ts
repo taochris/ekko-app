@@ -74,9 +74,12 @@ export async function POST(req: NextRequest) {
     await destFile.save(Buffer.from(arrayBuf), {
       metadata: { contentType: file.type },
     });
-    await destFile.makePublic();
 
-    const coverUrl = `https://storage.googleapis.com/${bucket.name}/${destPath}`;
+    const [coverUrl] = await destFile.getSignedUrl({
+      version: "v4",
+      action: "read",
+      expires: Date.now() + 60 * 60 * 1000,
+    });
     return NextResponse.json({ coverUrl });
   } catch (err) {
     console.error("[storage/cover]", err);

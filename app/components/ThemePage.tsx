@@ -1902,16 +1902,22 @@ export function EchoRevealScreen({
   const [progress, setProgress] = useState(0);
   const [duration, setDuration] = useState(0);
   const [coverUrl, setCoverUrl] = useState<string | null>(null);
+  const [resolvedAudioUrl, setResolvedAudioUrl] = useState<string>(audioUrl);
   const [bookmarks, setBookmarks] = useState<Array<{ id: string; title: string; timeSec: number; color?: string }>>(
     initialBookmarks ?? []
   );
   const [fullscreen, setFullscreen] = useState(false);
 
   useEffect(() => {
+    setResolvedAudioUrl(audioUrl);
+  }, [audioUrl]);
+
+  useEffect(() => {
     if (!echoId) return;
     fetch(`/api/storage/echo?echo_id=${echoId}`)
       .then(r => r.json())
       .then(d => {
+        if (d.audioUrl) setResolvedAudioUrl(d.audioUrl);
         if (d.coverUrl) setCoverUrl(d.coverUrl);
         if (Array.isArray(d.bookmarks) && d.bookmarks.length > 0) {
           setBookmarks([...d.bookmarks].sort((a, b) => Number(a.timeSec) - Number(b.timeSec)));
@@ -2672,10 +2678,10 @@ export function EchoRevealScreen({
       )}
 
       {/* Audio caché */}
-      {audioUrl && (
+      {resolvedAudioUrl && (
         <audio
           ref={audioRef}
-          src={audioUrl}
+          src={resolvedAudioUrl}
           onTimeUpdate={() => {
             const a = audioRef.current;
             if (a?.duration) setProgress((a.currentTime / a.duration) * 100);

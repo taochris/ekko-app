@@ -1,9 +1,6 @@
 import type { Metadata } from "next";
 import { SITE_URL } from "../lib/site";
-import {
-  getPublicPricingSnapshot,
-  maybeProcessTransitionsOnPublicRead,
-} from "../lib/pricing";
+import { getPublicPricingSnapshot } from "../lib/pricing";
 import {
   formatEurFromCents,
   formatSchemaPriceFromCents,
@@ -122,11 +119,8 @@ export async function generateMetadata(): Promise<Metadata> {
 }
 
 export default async function ProduitLayout({ children }: { children: React.ReactNode }) {
-  try {
-    await maybeProcessTransitionsOnPublicRead();
-  } catch {
-    // ignore
-  }
+  // Lecture publique pure : évalue les tarifs et promotions programmées selon l'heure actuelle
+  // sans déclencher de réconciliation externe (celle-ci est assurée par Cloud Scheduler toutes les 6h et par les actions admin).
   const snapshot = await getPublicPricingSnapshot();
 
   const qrSku = snapshot.skus.porte_clef_qr;

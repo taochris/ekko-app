@@ -13,7 +13,7 @@ import { uploadAudiosToStorage } from "../../lib/audioStorage";
 import { loadDraftAudios, saveDraftAudios, saveDraftState, loadDraftState, clearDraft } from "../../lib/draftStorage";
 import type { CapsuleManifest, CapsuleBookmark } from "../../lib/capsules";
 
-type Status = "pending" | "paid_awaiting_selection" | "paid" | "processing" | "ready" | "failed";
+type Status = "pending" | "paid_awaiting_selection" | "paid" | "processing" | "ready" | "failed" | "expired";
 
 interface CapsuleState {
   id: string;
@@ -122,7 +122,7 @@ export default function CapsulePage({ params }: { params: Promise<{ id: string }
           .catch((e) => console.error("[dev-claim] error:", e));
       }
 
-      if (data.status === "ready" || data.status === "failed") {
+      if (data.status === "ready" || data.status === "failed" || data.status === "expired") {
         cancelled = true;
         if (pollRef.current) clearInterval(pollRef.current);
         return;
@@ -328,6 +328,17 @@ export default function CapsulePage({ params }: { params: Promise<{ id: string }
             onRetry={handleRetry}
             retrying={retrying}
           />
+        )}
+
+        {capsule && capsule.status === "expired" && (
+          <div style={{ textAlign: "center", padding: "60px 20px" }}>
+            <p className="ekko-serif" style={{ fontSize: 18, color: "#f0e8d8", marginBottom: 10 }}>
+              Cette vocapsule a expiré
+            </p>
+            <p className="ekko-serif" style={{ fontSize: 13, color: "rgba(240,232,216,0.55)", marginBottom: 24 }}>
+              La durée de conservation contractuelle de cette vocapsule numérique est arrivée à échéance.
+            </p>
+          </div>
         )}
       </div>
     </div>
