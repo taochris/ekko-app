@@ -98,8 +98,14 @@ let serverPricingCache: {
   expiresAtMs: number;
 } | null = null;
 
+// Limite l'exécution de la réconciliation complète (`processDueScheduledTransitionsAndQueue`) lors des lectures publiques
+// à au plus 1 fois toutes les 60 secondes par instance, sauf lorsqu'une transition d'état de promotion est détectée à la seconde près.
+let lastBackgroundCheckAtMs = 0;
+let lastObservedFingerprint = "";
+
 export function invalidateServerPricingMemoryCache(): void {
   serverPricingCache = null;
+  lastBackgroundCheckAtMs = 0;
 }
 
 /**
@@ -1524,13 +1530,29 @@ export async function reconcileStalePromoReservationsWithStripe(now = new Date()
       .orderBy("nextCheckAt", "asc")
       .limit(40)
       .get();
-    if (activeSnap.empty) return { reconciledConsumed, reconciledReleased };
+
+    // Si la collection compte moins de 40 documents retournés par l'index `nextCheckAt`,
+    // récupérer aussi d'éventuelles anciennes réservations créées avant l'introduction du champ `nextCheckAt`
+    // (car Firestore `.orderBy("nextCheckAt")` exclut les documents où `nextCheckAt` est absent).
+    const docsById = new Map(activeSnap.docs.map((d) => [d.id, d]));
+    if (docsById.size < 40) {
+      const fallbackSnap = await db
+        .collection(PROMO_ACTIVE_RESERVATIONS_COLLECTION)
+        .limit(40)
+        .get();
+      for (const d of fallbackSnap.docs) {
+        if (!docsById.has(d.id) && docsById.size < 40) {
+          docsById.set(d.id, d);
+        }
+      }
+    }
+    if (docsById.size === 0) return { reconciledConsumed, reconciledReleased };
 
     const stripe = new Stripe(stripeKey, { apiVersion: "2026-03-25.dahlia" });
     const nowMs = now.getTime();
     const nowIso = now.toISOString();
 
-    for (const doc of activeSnap.docs) {
+    for (const doc of docsById.values()) {
       const resv = doc.data() as ActivePromoReservationDoc;
       if (!resv || !resv.capsuleId || !resv.code) continue;
       const nextCheckMs = resv.nextCheckAt ? Date.parse(resv.nextCheckAt) : 0;
@@ -1611,6 +1633,21 @@ export async function reconcileStalePromoReservationsWithStripe(now = new Date()
  * 3. Le renouvellement automatique indépendant des deux références Google Merchant (`porte_clef_qr` ET `porte_clef_nfc`) avant l'expiration des 30 jours (seuil de 24 jours)
  * 4. La réconciliation automatique des réservations de coupons avec Stripe
  */
+export async function maybeProcessTransitionsOnPublicRead(now = new Date()): Promise<void> {
+  const snapshot = await getPublicPricingSnapshot(now);
+  const fp = computeSaleStateFingerprint(snapshot);
+  const nowMs = now.getTime();
+  const fpChanged = Boolean(lastObservedFingerprint && lastObservedFingerprint !== fp);
+  const cooldownElapsed = nowMs - lastBackgroundCheckAtMs >= 60_000;
+
+  if (!fpChanged && !cooldownElapsed) {
+    return;
+  }
+  lastObservedFingerprint = fp;
+  lastBackgroundCheckAtMs = nowMs;
+  await processDueScheduledTransitionsAndQueue(now);
+}
+
 export async function processDueScheduledTransitionsAndQueue(now = new Date()): Promise<{
   transitionDetected: boolean;
   retriedJobs: number;

@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { SITE_URL } from "../lib/site";
 import {
   getPublicPricingSnapshot,
-  processDueScheduledTransitionsAndQueue,
+  maybeProcessTransitionsOnPublicRead,
 } from "../lib/pricing";
 import {
   formatEurFromCents,
@@ -123,7 +123,7 @@ export async function generateMetadata(): Promise<Metadata> {
 
 export default async function ProduitLayout({ children }: { children: React.ReactNode }) {
   try {
-    await processDueScheduledTransitionsAndQueue();
+    await maybeProcessTransitionsOnPublicRead();
   } catch {
     // ignore
   }

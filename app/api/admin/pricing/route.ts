@@ -165,7 +165,13 @@ export async function POST(req: NextRequest) {
     }
 
     if (action === "syncNow") {
-      const syncStatus = await runFullCommercialSync(`manual_admin:${adminEmail}`);
+      // Utilise `processDueScheduledTransitionsAndQueue` pour traiter également les jobs en attente dans `pricing_sync_queue`
+      // et lancer `runFullCommercialSync` s'il n'y avait aucun job en file.
+      const queueRes = await processDueScheduledTransitionsAndQueue();
+      const syncStatus =
+        queueRes.retriedJobs > 0 && queueRes.syncStatus?.executed
+          ? queueRes.syncStatus
+          : await runFullCommercialSync(`manual_admin:${adminEmail}`);
       return NextResponse.json({ ok: true, syncStatus });
     }
 

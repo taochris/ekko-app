@@ -5,13 +5,9 @@ import { processDueScheduledTransitionsAndQueue } from "../../../lib/pricing";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-/**
- * Endpoint appelé automatiquement :
- * - toutes les minutes par Google Cloud Scheduler (niveau gratuit GCP : 3 jobs gratuits/mois) ou GitHub Actions
- * - quotidiennement par Vercel Cron (plan Hobby : 1 exécution/jour)
- * Protégé exclusivement par la variable d'environnement serveur indépendante `CRON_SECRET` (`Authorization: Bearer <CRON_SECRET>`)
- * ou par un jeton Firebase Admin vérifié côté serveur.
- */
+// Endpoint appelé automatiquement toutes les 6 heures par Google Cloud Scheduler (Europe/Paris).
+// Protégé exclusivement par la variable d'environnement serveur indépendante `CRON_SECRET` (`Authorization: Bearer <CRON_SECRET>`)
+// ou par un jeton Firebase Admin vérifié côté serveur.
 export async function GET(req: NextRequest) {
   let authorized = verifyCronSecretHeader(req);
   if (!authorized) {
