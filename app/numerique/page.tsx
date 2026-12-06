@@ -1,6 +1,7 @@
 "use client";
 import { motion } from "framer-motion";
 import BlobBackground from "../components/BlobBackground";
+import { usePricing } from "../lib/usePricing";
 
 const font = "Georgia, serif";
 const gold = "#c9a96e";
@@ -64,6 +65,8 @@ const THEMES = [
 ];
 
 export default function NumeriquePage() {
+  const { skus, formatEurFromCents } = usePricing();
+  const num7j = skus.numerique_7j;
   return (
     <div style={{ position: "relative", minHeight: "100vh", width: "100%", overflowX: "hidden" }}>
       <BlobBackground variant="home" />
@@ -255,8 +258,14 @@ export default function NumeriquePage() {
             <span style={{ fontFamily: font, fontSize: 11, color: gold, letterSpacing: "0.15em", textTransform: "uppercase", fontWeight: 600 }}>🎉 Offre de lancement — 50% de réduction</span>
           </div>
           <div style={{ display: "inline-flex", alignItems: "center", gap: 16, padding: "14px 28px", borderRadius: 50, background: "rgba(255,255,255,0.03)", border: "1px solid rgba(201,169,110,0.2)" }}>
-            <span style={{ fontFamily: font, fontSize: 18, color: "rgba(240,232,216,0.45)", textDecoration: "line-through" }}>19,99 €</span>
-            <span style={{ fontFamily: font, fontSize: 32, color: gold, fontWeight: 300 }}>9,99 €</span>
+            {num7j.isOnSale && (
+              <span style={{ fontFamily: font, fontSize: 18, color: "rgba(240,232,216,0.45)", textDecoration: "line-through" }}>
+                {formatEurFromCents(num7j.basePriceCents)}
+              </span>
+            )}
+            <span style={{ fontFamily: font, fontSize: 32, color: gold, fontWeight: 300 }}>
+              {formatEurFromCents(num7j.effectivePriceCents)}
+            </span>
             <span style={{ fontFamily: font, fontSize: 10, letterSpacing: "0.2em", textTransform: "uppercase", color: "rgba(240,232,216,0.25)" }}>paiement unique</span>
           </div>
         </div>

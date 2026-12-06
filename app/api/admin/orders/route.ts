@@ -1,26 +1,13 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getAuth } from "firebase-admin/auth";
-import { getAdminApp, getAdminFirestore } from "../../../lib/firebaseAdmin";
+import { verifyAdminRequest } from "../../../lib/adminAuth";
+import { getAdminFirestore } from "../../../lib/firebaseAdmin";
 import { generateLightBurnSVG, shortQrUrl, sendTelegramOrderAlert } from "../../../lib/order-emails";
 
 export const runtime = "nodejs";
 
-const ADMIN_UIDS = new Set(["P2zXABb32JWGnOT0TZicWLL35lk2"]);
-const ADMIN_EMAILS = new Set(["taochris66@hotmail.fr", "vosekko@outlook.com"]);
-
 async function verifyAdmin(req: NextRequest): Promise<boolean> {
-  try {
-    const authHeader = req.headers.get("authorization") ?? "";
-    const token = authHeader.startsWith("Bearer ") ? authHeader.slice(7).trim() : "";
-    if (!token) return false;
-    const decoded = await getAuth(getAdminApp()).verifyIdToken(token);
-    return (
-      ADMIN_UIDS.has(decoded.uid) ||
-      (!!decoded.email && ADMIN_EMAILS.has(decoded.email.toLowerCase()))
-    );
-  } catch {
-    return false;
-  }
+  const res = await verifyAdminRequest(req);
+  return res.ok;
 }
 
 export async function GET(req: NextRequest) {
@@ -64,13 +51,16 @@ export async function GET(req: NextRequest) {
         shipped: Boolean(x.shipped),
         shippedAt: x.shippedAt ? toIso(x.shippedAt) : null,
         shortUrl: shortQrUrl(d.id),
+        isTestOrder: Boolean(x.isTestOrder),
       };
     })
     .filter(
       (o) =>
         (o.status === "paid" || o.status === "ready" || o.status === "processing" || o.status === "paid_awaiting_selection") &&
+        !o.isTestOrder &&
         o.uid !== "P2zXABb32JWGnOT0TZicWLL35lk2" &&
-        o.customerEmail.trim().toLowerCase() !== "taochris66@hotmail.fr"
+        o.customerEmail.trim().toLowerCase() !== "taochris66@hotmail.fr" &&
+        o.customerEmail.trim().toLowerCase() !== "vosekko@outlook.com"
     )
     .sort((a, b) => (b.paidAt || b.createdAt).localeCompare(a.paidAt || a.createdAt));
 

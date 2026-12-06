@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import Stripe from "stripe";
+import { getTrustedServerOrigin } from "../../../../lib/adminAuth";
 import { getCapsule, markCapsulePaid, markCapsulePaidAwaitingSelection } from "../../../../lib/capsules";
+import { finalizePromoRedemptionTransaction } from "../../../../lib/pricing";
 
 export const runtime = "nodejs";
 
@@ -50,6 +52,16 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     return NextResponse.json({ error: "Session ne correspond pas à cette capsule" }, { status: 403 });
   }
 
+  const promoCode = session.metadata?.promoCode || capsule.promoCode;
+  if (promoCode) {
+    await finalizePromoRedemptionTransaction({
+      codeRaw: promoCode,
+      capsuleId,
+      sessionId,
+      customerEmail: session.customer_details?.email ?? capsule.customerEmail ?? "",
+    });
+  }
+
   // Paiement anticipé avec option Souvenirs intelligents : ne pas lancer la fusion maintenant
   const isAdvancePayment =
     session.metadata?.advancePayment === "true" || capsule.advancePayment === true;
@@ -66,7 +78,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     console.warn("[capsules/claim] markPaid warning:", (err as Error).message);
   }
 
-  const origin = req.headers.get("origin") ?? process.env.NEXT_PUBLIC_BASE_URL ?? `https://${req.headers.get("host")}`;
+  const origin = getTrustedServerOrigin();
   fetch(`${origin}/api/capsules/${capsuleId}/process`, {
     method: "POST",
     headers: { "x-internal-trigger": "claim" },

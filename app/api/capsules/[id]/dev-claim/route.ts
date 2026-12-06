@@ -1,76 +1,35 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getCapsule, markCapsulePaid, markCapsulePaidAwaitingSelection } from "../../../../lib/capsules";
-import { sendKeychainOrderEmails } from "../../../../lib/order-emails";
+import { verifyAdminRequest } from "../../../../lib/adminAuth";
+import { executeAdminTestBypassClaim } from "../../../../lib/adminTestBypass";
 
 export const runtime = "nodejs";
 
 /**
  * POST /api/capsules/[id]/dev-claim
  *
- * Route dev-only : bypass le paiement Stripe pour tester localement.
- * Ne fonctionne QUE si NEXT_PUBLIC_DEV_BYPASS=true dans .env.local.
- * Ce fichier n'a aucun effet en production (variable absente sur Netlify).
+ * Contournement Stripe volontaire réservé EXCLUSIVEMENT au compte administrateur authentifié
+ * et uniquement pour ses propres capsules de test (`isTestOrder === true`).
  */
 export async function POST(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+  const adminAuth = await verifyAdminRequest(req);
+  if (!adminAuth.ok || !adminAuth.uid) {
+    return NextResponse.json(
+      { error: "Authentification administrateur Firebase requise pour le contournement de test." },
+      { status: 403 }
+    );
+  }
+
   const { id: capsuleId } = await params;
-  const capsule = await getCapsule(capsuleId);
-  if (!capsule) return NextResponse.json({ error: "Capsule introuvable" }, { status: 404 });
-
-  const devUid = process.env.NEXT_PUBLIC_DEV_UID;
-  const isDevOwner = !!devUid && capsule.uid === devUid;
-  const devBypassEnabled =
-    process.env.NEXT_PUBLIC_DEV_BYPASS === "true" ||
-    process.env.NODE_ENV === "development" ||
-    isDevOwner;
-
-  if (!devBypassEnabled) {
-    return NextResponse.json({ error: "Non autorisé" }, { status: 403 });
-  }
-
-  if (
-    capsule.status === "ready" ||
-    capsule.status === "processing" ||
-    capsule.status === "paid" ||
-    capsule.status === "paid_awaiting_selection"
-  ) {
-    return NextResponse.json({ status: capsule.status });
-  }
-
-  if (capsule.advancePayment) {
-    await markCapsulePaidAwaitingSelection(capsuleId, "dev-bypass");
-    return NextResponse.json({ status: "paid_awaiting_selection", triggered: false });
-  }
-
   try {
-    await markCapsulePaid(capsuleId, "dev-bypass");
-  } catch (err) {
-    console.warn("[dev-claim] markPaid warning:", (err as Error).message);
-  }
-
-  const origin = req.headers.get("origin") ?? process.env.NEXT_PUBLIC_BASE_URL ?? `http://localhost:3000`;
-  fetch(`${origin}/api/capsules/${capsuleId}/process`, {
-    method: "POST",
-    headers: { "x-internal-trigger": "dev-claim" },
-  }).catch((e) => console.error("[dev-claim] trigger process failed:", e));
-
-  // Emails pour porteClef (même logique que le webhook Stripe)
-  if (capsule.productType === "porteClef") {
-    console.log(`[dev-claim] engravingFont Firestore="${capsule.engravingFont}" format="${capsule.format}"`);
-    const qrUrl = `${origin}/capsule/${capsuleId}`;
-    await sendKeychainOrderEmails({
+    const result = await executeAdminTestBypassClaim({
       capsuleId,
-      engraveName: capsule.engraveName ?? "",
-      format: capsule.format ?? "etiquette-rect",
-      qrUrl,
-      shippingName: capsule.shippingName ?? "[dev-test]",
-      shippingAddress: capsule.shippingAddress ?? "",
-      customerPhone: capsule.customerPhone ?? "",
-      customerEmail: capsule.customerEmail ?? "",
-      amount: (capsule.nfcEnabled ? 2790 : 2490) + (capsule.smartSearchEnabled ? 300 : 0),
-      engravingFont: capsule.engravingFont ?? "Georgia, serif",
-      nfcEnabled: capsule.nfcEnabled ?? false,
-    }).catch((e) => console.error("[dev-claim] sendKeychainOrderEmails:", e));
+      adminUid: adminAuth.uid,
+      adminEmail: adminAuth.email,
+    });
+    return NextResponse.json(result);
+  } catch (err) {
+    const msg = (err as Error).message || "Erreur lors de la validation de la commande de test.";
+    const status = msg.includes("introuvable") ? 404 : msg.includes("Accès refusé") ? 403 : 500;
+    return NextResponse.json({ error: msg }, { status });
   }
-
-  return NextResponse.json({ status: "paid", triggered: true });
 }

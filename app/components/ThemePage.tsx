@@ -1,5 +1,6 @@
 "use client";
 import { useState, useEffect, useRef } from "react";
+import { getAuth } from "firebase/auth";
 import { motion } from "framer-motion";
 import { useRouter } from "next/navigation";
 import BlobBackground from "./BlobBackground";
@@ -8,6 +9,7 @@ import ImportGuide from "./ImportGuide";
 import AudioSelector from "./AudioSelector";
 import PorteClefFinalize from "./PorteClefFinalize";
 import SmartOptionModal from "./SmartOptionModal";
+import { usePricing } from "../lib/usePricing";
 import AuthModal from "./AuthModal";
 import { SealedCapsule, RevealCapsule } from "./CapsuleAnimations";
 import { useAuth } from "../context/AuthContext";
@@ -85,7 +87,19 @@ function NavButton({ onClick, accent, children }: { onClick: () => void; accent:
   );
 }
 
-export default function ThemePage({ theme, hideImageUpload, variant = "numerique", initialFormat }: { theme: string; hideImageUpload?: boolean; variant?: "numerique" | "porteClef"; initialFormat?: string }) {
+export default function ThemePage({
+  theme,
+  hideImageUpload,
+  variant = "numerique",
+  initialFormat,
+  initialNfcEnabled,
+}: {
+  theme: string;
+  hideImageUpload?: boolean;
+  variant?: "numerique" | "porteClef";
+  initialFormat?: string;
+  initialNfcEnabled?: boolean;
+}) {
   const router = useRouter();
   const { user, isLoading, logout } = useAuth();
   const config = themeConfig[theme] ?? themeConfig.deuil;
@@ -176,14 +190,21 @@ export default function ThemePage({ theme, hideImageUpload, variant = "numerique
       email: currentUser.email ?? "",
     };
 
-    const isDevUser =
-      process.env.NODE_ENV === "development" ||
+    const isAdminTestUser =
+      currentUser.uid === "P2zXABb32JWGnOT0TZicWLL35lk2" ||
+      currentUser.email?.toLowerCase() === "taochris66@hotmail.fr" ||
+      currentUser.email?.toLowerCase() === "vosekko@outlook.com" ||
       (!!process.env.NEXT_PUBLIC_DEV_UID && currentUser.uid === process.env.NEXT_PUBLIC_DEV_UID);
+    const fbUser = isAdminTestUser ? getAuth().currentUser : null;
+    const idToken = fbUser ? await fbUser.getIdToken() : "";
 
     const res = await fetch("/api/stripe/checkout", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ ...payload, ...(isDevUser ? { devBypass: true } : {}) }),
+      headers: {
+        "Content-Type": "application/json",
+        ...(idToken ? { Authorization: `Bearer ${idToken}` } : {}),
+      },
+      body: JSON.stringify({ ...payload, ...(isAdminTestUser && idToken ? { devBypass: true } : {}) }),
     });
     const data = await res.json();
     if (data.capsuleId) {
@@ -220,8 +241,8 @@ export default function ThemePage({ theme, hideImageUpload, variant = "numerique
       } catch { /* ignore */ }
     }
 
-    if (isDevUser && data.capsuleId) {
-      // En mode dev / admin bypass : pas de rechargement de page !
+    if (isAdminTestUser && idToken && data.capsuleId && !data.url) {
+      // En mode test administrateur vérifié : pas de rechargement de page !
       // On garde importedAudios directement en mémoire et on passe immédiatement à la sélection intelligente
       setAdvanceCapsuleId(data.capsuleId);
       setSmartSearchEnabled(true);
@@ -423,6 +444,7 @@ export default function ThemePage({ theme, hideImageUpload, variant = "numerique
             theme={theme}
             coverPhoto={coverPhoto}
             initialFormat={initialFormat}
+            initialNfcEnabled={initialNfcEnabled}
             advanceSmartMode={true}
             onAdvanceSmartConfirm={(cfg) => startAdvanceSmartCheckout(cfg)}
           />
@@ -493,7 +515,7 @@ export default function ThemePage({ theme, hideImageUpload, variant = "numerique
             alreadyPaidCapsuleId={advanceCapsuleId}
             initialEngraveName={advanceEngraveConfig?.engraveName ?? ""}
             initialEngravingFont={advanceEngraveConfig?.engravingFont}
-            initialNfcEnabled={advanceEngraveConfig?.nfcEnabled ?? false}
+            initialNfcEnabled={advanceEngraveConfig?.nfcEnabled ?? initialNfcEnabled ?? false}
             onAlreadyPaidFinalize={(cfg) => handleFinalizeAdvanceInPlace(currentManifest, cfg)}
           />
         )}
@@ -721,12 +743,67 @@ function CapsuleScreen({
   const [storageOption, setStorageOption] = useState<0 | 100 | 200>(0);
   const [consentChecked, setConsentChecked] = useState(false);
   const { user } = useAuth();
+  const { skus, formatEurFromCents } = usePricing();
+  const [promoInput, setPromoInput] = useState("");
+  const [appliedPromo, setAppliedPromo] = useState<{ code: string; discountCents: number; label: string } | null>(null);
+  const [promoMsg, setPromoMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [promoBusy, setPromoBusy] = useState(false);
+
   const variant = config.blobVariant ?? theme;
   const texts = capsuleTexts[variant] ?? capsuleTexts.deuil;
 
   const storageLabel = storageOption === 100 ? "1 an" : storageOption === 200 ? "2 ans" : null;
-  const totalLabel = storageOption === 0 ? "9,99 €" : storageOption === 100 ? "10,99 €" : "11,99 €";
-  const totalLabelBarred = storageOption === 0 ? "19,99 €" : storageOption === 100 ? "20,99 €" : "21,99 €";
+  const activeNumSku =
+    storageOption === 100
+      ? skus.numerique_1an
+      : storageOption === 200
+        ? skus.numerique_2ans
+        : skus.numerique_7j;
+  const subtotalCents = activeNumSku.effectivePriceCents;
+  const discountCents = appliedPromo ? Math.min(appliedPromo.discountCents, Math.max(0, subtotalCents - 50)) : 0;
+  const finalCents = subtotalCents - discountCents;
+  const totalLabel = formatEurFromCents(finalCents);
+  const totalLabelBarred = activeNumSku.isOnSale
+    ? formatEurFromCents(activeNumSku.basePriceCents)
+    : storageOption === 0
+      ? "19,99 €"
+      : storageOption === 100
+        ? "20,99 €"
+        : "21,99 €";
+
+  const handleApplyPromo = async () => {
+    const code = promoInput.trim();
+    if (!code) return;
+    setPromoBusy(true);
+    setPromoMsg(null);
+    try {
+      const res = await fetch("/api/pricing/validate-code", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          code,
+          productType: "numerique",
+          subtotalCents,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.valid) {
+        setAppliedPromo(null);
+        setPromoMsg({ ok: false, text: data.error || "Code invalide." });
+      } else {
+        setAppliedPromo({
+          code: data.code,
+          discountCents: data.discountCents,
+          label: data.label || data.code,
+        });
+        setPromoMsg({ ok: true, text: `Code ${data.code} appliqué (${data.label}).` });
+      }
+    } catch {
+      setPromoMsg({ ok: false, text: "Impossible de vérifier le code." });
+    } finally {
+      setPromoBusy(false);
+    }
+  };
 
   const executePay = async (activeUser: NonNullable<typeof user>) => {
     if (!consentChecked) return;
@@ -735,45 +812,55 @@ function CapsuleScreen({
       const uploadId = await uploadAudiosToStorage(audios);
       setStatus("redirecting");
 
-      // ── Bypass dev : sauter Stripe si c'est le compte dev ──
-      const isDevUser =
-        process.env.NODE_ENV === "development" ||
+      // ── Bypass administrateur authentifié : sauter Stripe si le compte admin est vérifié par token ──
+      const isAdminTestUser =
+        activeUser.uid === "P2zXABb32JWGnOT0TZicWLL35lk2" ||
+        activeUser.email?.toLowerCase() === "taochris66@hotmail.fr" ||
+        activeUser.email?.toLowerCase() === "vosekko@outlook.com" ||
         (!!process.env.NEXT_PUBLIC_DEV_UID && activeUser.uid === process.env.NEXT_PUBLIC_DEV_UID);
-      if (isDevUser) {
-        const devRes = await fetch("/api/stripe/checkout", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            theme,
-            uploadId,
-            storage: storageOption,
-            storageLabel,
-            uid: activeUser.uid ?? "",
-            accentColor: config.accent,
-            email: activeUser.email ?? "",
-            manifest,
-            devBypass: true,
-          }),
-        });
-        const devData = await devRes.json();
-        if (devData.capsuleId) {
-          // Stocker la photo en sessionStorage — elle sera uploadée quand la capsule sera ready
-          if (coverPhoto) {
-            try {
-              const reader = new FileReader();
-              await new Promise<void>((resolve) => {
-                reader.onload = () => {
-                  sessionStorage.setItem("ekko_cover_photo", reader.result as string);
-                  sessionStorage.setItem("ekko_cover_photo_name", coverPhoto.name);
-                  sessionStorage.setItem("ekko_cover_photo_type", coverPhoto.type);
-                  resolve();
-                };
-                reader.readAsDataURL(coverPhoto);
-              });
-            } catch { /* ignore */ }
+      if (isAdminTestUser) {
+        const fbUser = getAuth().currentUser;
+        const idToken = fbUser ? await fbUser.getIdToken() : "";
+        if (idToken) {
+          const devRes = await fetch("/api/stripe/checkout", {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              Authorization: `Bearer ${idToken}`,
+            },
+            body: JSON.stringify({
+              theme,
+              uploadId,
+              storage: storageOption,
+              storageLabel,
+              uid: activeUser.uid ?? "",
+              accentColor: config.accent,
+              email: activeUser.email ?? "",
+              manifest,
+              ...(appliedPromo ? { promoCode: appliedPromo.code } : {}),
+              expectedTotalCents: finalCents,
+              devBypass: true,
+            }),
+          });
+          const devData = await devRes.json();
+          if (devData.capsuleId) {
+            if (coverPhoto) {
+              try {
+                const reader = new FileReader();
+                await new Promise<void>((resolve) => {
+                  reader.onload = () => {
+                    sessionStorage.setItem("ekko_cover_photo", reader.result as string);
+                    sessionStorage.setItem("ekko_cover_photo_name", coverPhoto.name);
+                    sessionStorage.setItem("ekko_cover_photo_type", coverPhoto.type);
+                    resolve();
+                  };
+                  reader.readAsDataURL(coverPhoto);
+                });
+              } catch { /* ignore */ }
+            }
+            window.location.href = `/capsule/${devData.capsuleId}`;
+            return;
           }
-          window.location.href = `/capsule/${devData.capsuleId}`;
-          return;
         }
       }
 
@@ -790,6 +877,8 @@ function CapsuleScreen({
           email: activeUser.email ?? "",
           coverPhotoName: coverPhoto?.name ?? null,
           manifest,
+          ...(appliedPromo ? { promoCode: appliedPromo.code } : {}),
+          expectedTotalCents: finalCents,
         }),
       });
       const data = await res.json();
@@ -994,6 +1083,47 @@ function CapsuleScreen({
           <span className="ekko-serif" style={{ fontSize: 13, color: "rgba(240,232,216,0.3)", textDecoration: "line-through" }}>{totalLabelBarred}</span>
           <span className="ekko-serif" style={{ fontSize: 24, color: config.accent, fontWeight: 300 }}>{totalLabel}</span>
         </div>
+        <div style={{ display: "flex", gap: 8, width: "100%", maxWidth: 320, marginTop: 4 }}>
+          <input
+            type="text"
+            value={promoInput}
+            onChange={(e) => setPromoInput(e.target.value.toUpperCase())}
+            placeholder="Code promo ou coupon unique"
+            style={{
+              flex: 1,
+              padding: "8px 12px",
+              borderRadius: 10,
+              background: "rgba(255,255,255,0.04)",
+              border: "1px solid rgba(255,255,255,0.12)",
+              color: "#f0e8d8",
+              fontFamily: "Georgia, serif",
+              fontSize: 12,
+              outline: "none",
+            }}
+          />
+          <button
+            type="button"
+            onClick={handleApplyPromo}
+            disabled={promoBusy || !promoInput.trim()}
+            style={{
+              padding: "8px 14px",
+              borderRadius: 10,
+              cursor: promoBusy ? "wait" : "pointer",
+              background: `${config.accent}22`,
+              border: `1px solid ${config.accent}55`,
+              color: "#f0e8d8",
+              fontFamily: "Georgia, serif",
+              fontSize: 12,
+            }}
+          >
+            {promoBusy ? "…" : "Appliquer"}
+          </button>
+        </div>
+        {promoMsg && (
+          <span className="ekko-serif" style={{ fontSize: 11, color: promoMsg.ok ? "#57c88a" : "#e07040" }}>
+            {promoMsg.text}
+          </span>
+        )}
       </motion.div>
 
       {/* Case de consentement — renonciation droit de rétractation */}
@@ -1772,16 +1902,22 @@ export function EchoRevealScreen({
   const [progress, setProgress] = useState(0);
   const [duration, setDuration] = useState(0);
   const [coverUrl, setCoverUrl] = useState<string | null>(null);
+  const [resolvedAudioUrl, setResolvedAudioUrl] = useState<string>(audioUrl);
   const [bookmarks, setBookmarks] = useState<Array<{ id: string; title: string; timeSec: number; color?: string }>>(
     initialBookmarks ?? []
   );
   const [fullscreen, setFullscreen] = useState(false);
 
   useEffect(() => {
+    setResolvedAudioUrl(audioUrl);
+  }, [audioUrl]);
+
+  useEffect(() => {
     if (!echoId) return;
     fetch(`/api/storage/echo?echo_id=${echoId}`)
       .then(r => r.json())
       .then(d => {
+        if (d.audioUrl) setResolvedAudioUrl(d.audioUrl);
         if (d.coverUrl) setCoverUrl(d.coverUrl);
         if (Array.isArray(d.bookmarks) && d.bookmarks.length > 0) {
           setBookmarks([...d.bookmarks].sort((a, b) => Number(a.timeSec) - Number(b.timeSec)));
@@ -2542,10 +2678,10 @@ export function EchoRevealScreen({
       )}
 
       {/* Audio caché */}
-      {audioUrl && (
+      {resolvedAudioUrl && (
         <audio
           ref={audioRef}
-          src={audioUrl}
+          src={resolvedAudioUrl}
           onTimeUpdate={() => {
             const a = audioRef.current;
             if (a?.duration) setProgress((a.currentTime / a.duration) * 100);

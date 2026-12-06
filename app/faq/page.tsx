@@ -515,7 +515,7 @@ export default function FaqPage() {
 
           <Accordion title="Quel est le délai de livraison ?">
             <p className="ekko-serif" style={{ fontSize: 14, color: "rgba(240,232,216,0.65)", lineHeight: 1.7, marginTop: 14 }}>
-              Comptez <span style={{ color: accent }}>5 à 7 jours ouvrés</span> entre la commande et la réception : 2 à 3 jours pour la fabrication (gravure laser et, si choisie, pose de la puce NFC au dos) et 2 à 4 jours pour l&apos;expédition. L&apos;expédition est <span style={{ color: accent }}>gratuite</span>.
+              Comptez <span style={{ color: accent }}>5 à 7 jours ouvrés</span> entre la commande et la réception : 2 à 3 jours ouvrés pour la fabrication (gravure laser et, si choisie, pose de la puce NFC au dos) et 3 à 4 jours ouvrés pour l&apos;expédition. L&apos;expédition est <span style={{ color: accent }}>gratuite</span>.
             </p>
           </Accordion>
 

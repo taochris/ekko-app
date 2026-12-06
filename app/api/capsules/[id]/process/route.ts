@@ -4,6 +4,7 @@ import { spawn } from "child_process";
 import os from "os";
 import path from "path";
 import { getAdminBucket } from "../../../../lib/firebaseAdmin";
+import { getTrustedServerOrigin } from "../../../../lib/adminAuth";
 import {
   getCapsule,
   getExpirationDate,
@@ -302,7 +303,7 @@ export async function POST(_req: NextRequest, { params }: { params: Promise<{ id
     const mergedBuf = await fs.readFile(outputPath);
     console.log("[capsule/process] fusion OK, taille:", mergedBuf.byteLength, "ext:", ext, "bookmarks:", computedBookmarks.length);
 
-    // 4. Upload final
+    // 4. Upload final (privé dans Google Cloud Storage ; accès contrôlé via URL signée temporaire et /api/storage/echo)
     const echoId = crypto.randomUUID();
     const createdAt = new Date();
     const expires = getExpirationDate(capsule.productType, capsule.storageOption, createdAt);
@@ -325,8 +326,7 @@ export async function POST(_req: NextRequest, { params }: { params: Promise<{ id
         },
       },
     });
-    await destFile.makePublic();
-    const audioUrl = `https://storage.googleapis.com/${bucket.name}/${destPath}`;
+    const audioUrl = `/api/storage/proxy?echoId=${encodeURIComponent(echoId)}`;
 
     // Sauvegarder les marque-pages dans le dossier de la vocapsule sur Firebase Storage
     if (computedBookmarks.length > 0) {
@@ -356,10 +356,10 @@ export async function POST(_req: NextRequest, { params }: { params: Promise<{ id
       capsule.shippingStatus !== "shipped"
     ) {
       await updateCapsule(capsuleId, { shippingStatus: "to_engrave" }).catch(() => {});
-      const origin = _req.headers.get("origin") ?? process.env.NEXT_PUBLIC_BASE_URL ?? "http://localhost:3000";
+      const origin = getTrustedServerOrigin();
       const qrUrl = `${origin}/capsule/${capsuleId}`;
       const baseAmount = capsule.nfcEnabled ? 2790 : 2490;
-      const totalAmount = baseAmount + (capsule.smartSearchEnabled ? 300 : 0);
+      const totalAmount = capsule.billedAmountCents ?? (baseAmount + (capsule.smartSearchEnabled ? 300 : 0));
       await sendKeychainOrderEmails({
         capsuleId,
         engraveName: capsule.engraveName ?? "",

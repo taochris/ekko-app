@@ -110,7 +110,11 @@ const SCENES = [
 function ProduitThemesContent() {
   const searchParams = useSearchParams();
   const format = searchParams.get("format");
-  const formatQuery = format ? `?format=${format}` : "";
+  const variant = searchParams.get("variant");
+  const qs = new URLSearchParams();
+  if (format) qs.set("format", format);
+  if (variant === "nfc" || variant === "qr") qs.set("variant", variant);
+  const formatQuery = qs.toString() ? `?${qs.toString()}` : "";
   return (
     <div style={{ position: "relative", minHeight: "100vh", width: "100%", overflowX: "hidden" }}>
       <BlobBackground variant="home" />

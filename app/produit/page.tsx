@@ -1,7 +1,9 @@
 "use client";
-import { useState } from "react";
+import { Suspense, useEffect, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import { motion } from "framer-motion";
 import BlobBackground from "../components/BlobBackground";
+import { usePricing } from "../lib/usePricing";
 
 // ─── Formats de porte-clés ──────────────────────────────────────────────
 const FORMATS = [
@@ -91,10 +93,26 @@ const MATERIALS = [
   // { id: "plexi", name: "Plexiglas", available: false, ... },
 ];
 
-export default function ProduitPage() {
+function ProduitPageInner() {
+  const searchParams = useSearchParams();
+  const variantParam = searchParams.get("variant");
+  const [selectedVariant, setSelectedVariant] = useState<"qr" | "nfc">(() =>
+    variantParam === "nfc" ? "nfc" : "qr"
+  );
   const [selectedFormat, setSelectedFormat] = useState("etiquette-rect");
   const [selectedMaterial, setSelectedMaterial] = useState("bois");
   const [imgIndex, setImgIndex] = useState(0);
+  const { skus, formatEurFromCents } = usePricing();
+
+  useEffect(() => {
+    if (variantParam === "nfc") setSelectedVariant("nfc");
+    else if (variantParam === "qr") setSelectedVariant("qr");
+  }, [variantParam]);
+
+  const qrSku = skus.porte_clef_qr;
+  const nfcSku = skus.porte_clef_nfc;
+  const numSku = skus.numerique_7j;
+  const activeSku = selectedVariant === "nfc" ? nfcSku : qrSku;
   const currentFormat = FORMATS.find((f) => f.id === selectedFormat) ?? FORMATS[0];
   const currentMaterial = MATERIALS.find((m) => m.id === selectedMaterial) ?? MATERIALS[0];
   const carouselImages = currentFormat.carousel ?? [];
@@ -504,19 +522,24 @@ export default function ProduitPage() {
             <div style={{
               padding: "16px 20px", borderRadius: 16,
               background: "rgba(255,255,255,0.03)", border: `1px solid ${currentMaterial.accent}20`,
-              display: "flex", alignItems: "center", justifyContent: "space-between",
+              display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 10,
             }}>
               <span style={{
                 fontFamily: "Georgia, serif", fontSize: 13,
                 color: "rgba(240,232,216,0.5)", letterSpacing: "0.1em", textTransform: "uppercase",
               }}>
-                Prix
+                {selectedVariant === "nfc" ? "Version QR + NFC" : "Version QR gravé"}
               </span>
               <span style={{
                 fontFamily: "Georgia, serif", fontSize: 22, fontWeight: 300,
-                color: currentMaterial.accent,
+                color: currentMaterial.accent, display: "flex", alignItems: "baseline", gap: 8,
               }}>
-                Dès {currentMaterial.price}
+                {activeSku.isOnSale && (
+                  <span style={{ fontSize: 14, color: "rgba(240,232,216,0.4)", textDecoration: "line-through" }}>
+                    {formatEurFromCents(activeSku.basePriceCents)}
+                  </span>
+                )}
+                <span>{formatEurFromCents(activeSku.effectivePriceCents)}</span>
               </span>
               <span style={{
                 fontFamily: "Georgia, serif", fontSize: 11, fontStyle: "italic",
@@ -525,8 +548,13 @@ export default function ProduitPage() {
                 Expédition gratuite
               </span>
             </div>
+            {activeSku.isOnSale && activeSku.lowest30dCents !== null && (
+              <p style={{ fontFamily: "Georgia, serif", fontSize: 11, color: "rgba(201,169,110,0.75)", marginTop: 6 }}>
+                Prix le plus bas sur les 30 derniers jours : {formatEurFromCents(activeSku.lowest30dCents)}
+              </p>
+            )}
             <p style={{ fontFamily: "Georgia, serif", fontSize: 12, color: "rgba(240,232,216,0.6)", marginTop: 10 }}>
-              QR code gravé inclus à 24,90 € · Puce NFC autocollante au dos en option : 27,90 €.
+              QR code gravé inclus à {formatEurFromCents(qrSku.effectivePriceCents)} · Puce NFC autocollante au dos en option : {formatEurFromCents(nfcSku.effectivePriceCents)}.
             </p>
           </div>
         </motion.div>
@@ -539,24 +567,61 @@ export default function ProduitPage() {
           Les deux versions du porte-clé
         </h2>
         <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 16, marginBottom: 20 }} className="produit-detail-grid">
-          {[
-            { name: "QR code gravé", price: "24,90 €", desc: "Scannez le QR code gravé avec l'appareil photo de n'importe quel smartphone." },
-            { name: "QR code + puce NFC", price: "27,90 €", desc: "Même porte-clé, avec une puce NFC autocollante au dos (+3,00 €) pour ouvrir la vocapsule en approchant un téléphone compatible." },
-          ].map((v) => (
-            <div key={v.name} style={{ padding: "20px 22px", borderRadius: 16, background: "rgba(255,255,255,0.03)", border: "1px solid rgba(201,169,110,0.2)" }}>
-              <h3 style={{ fontFamily: "Georgia, serif", fontWeight: 500, fontSize: 16, color: "#f0e8d8", margin: "0 0 6px" }}>{v.name}</h3>
-              <p style={{ fontFamily: "Georgia, serif", fontSize: 26, fontWeight: 300, color: "#c9a96e", margin: "0 0 10px" }}>
-                {v.price} <span style={{ fontSize: 11, color: "rgba(240,232,216,0.4)" }}>TTC</span>
-              </p>
-              <p style={{ fontFamily: "Georgia, serif", fontSize: 13, lineHeight: 1.7, color: "rgba(240,232,216,0.6)", margin: 0 }}>{v.desc}</p>
-            </div>
-          ))}
+          {([
+            {
+              variant: "qr" as const,
+              name: "QR code gravé",
+              sku: qrSku,
+              desc: "Scannez le QR code gravé avec l'appareil photo de n'importe quel smartphone.",
+            },
+            {
+              variant: "nfc" as const,
+              name: "QR code + puce NFC",
+              sku: nfcSku,
+              desc: "Même porte-clé, avec une puce NFC autocollante au dos pour ouvrir la vocapsule en approchant un téléphone compatible.",
+            },
+          ]).map((v) => {
+            const selected = selectedVariant === v.variant;
+            return (
+              <div
+                key={v.variant}
+                onClick={() => setSelectedVariant(v.variant)}
+                style={{
+                  padding: "20px 22px",
+                  borderRadius: 16,
+                  cursor: "pointer",
+                  background: selected ? "rgba(201,169,110,0.09)" : "rgba(255,255,255,0.03)",
+                  border: `1px solid ${selected ? "rgba(201,169,110,0.55)" : "rgba(201,169,110,0.2)"}`,
+                  transition: "all 0.2s",
+                }}
+              >
+                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, marginBottom: 6 }}>
+                  <h3 style={{ fontFamily: "Georgia, serif", fontWeight: 500, fontSize: 16, color: "#f0e8d8", margin: 0 }}>{v.name}</h3>
+                  {selected && (
+                    <span style={{ fontFamily: "Georgia, serif", fontSize: 10, letterSpacing: "0.14em", textTransform: "uppercase", color: "#c9a96e", padding: "3px 9px", borderRadius: 20, background: "rgba(201,169,110,0.16)", border: "1px solid rgba(201,169,110,0.35)" }}>
+                      Sélectionné
+                    </span>
+                  )}
+                </div>
+                <p style={{ fontFamily: "Georgia, serif", fontSize: 26, fontWeight: 300, color: "#c9a96e", margin: "0 0 10px", display: "flex", alignItems: "baseline", gap: 8 }}>
+                  {v.sku.isOnSale && (
+                    <span style={{ fontSize: 15, color: "rgba(240,232,216,0.4)", textDecoration: "line-through" }}>
+                      {formatEurFromCents(v.sku.basePriceCents)}
+                    </span>
+                  )}
+                  <span>{formatEurFromCents(v.sku.effectivePriceCents)}</span>
+                  <span style={{ fontSize: 11, color: "rgba(240,232,216,0.4)" }}>TTC</span>
+                </p>
+                <p style={{ fontFamily: "Georgia, serif", fontSize: 13, lineHeight: 1.7, color: "rgba(240,232,216,0.6)", margin: 0 }}>{v.desc}</p>
+              </div>
+            );
+          })}
         </div>
         <ul style={{ listStyle: "none", padding: 0, margin: "0 0 24px", display: "grid", gap: 8, fontFamily: "Georgia, serif", fontSize: 13.5, lineHeight: 1.7, color: "rgba(240,232,216,0.7)" }}>
-          <li>✦ <strong style={{ color: "#f0e8d8" }}>Délai indicatif :</strong> 5 à 7 jours ouvrés après confirmation du paiement, fabrication et expédition comprises.</li>
+          <li>✦ <strong style={{ color: "#f0e8d8" }}>Délai indicatif :</strong> 5 à 7 jours ouvrés après confirmation du paiement (2 à 3 jours ouvrés de fabrication et 3 à 4 jours ouvrés d&apos;expédition).</li>
           <li>✦ <strong style={{ color: "#f0e8d8" }}>20 ans d&apos;accès en ligne</strong> à vos audios, pour la version QR comme pour la version QR + NFC.</li>
           <li>✦ Le QR code gravé permet toujours d&apos;accéder à la vocapsule, même si votre téléphone ne lit pas la puce NFC (<a href="/faq#nfc" style={{ color: "#c9a96e" }}>téléphones compatibles</a>).</li>
-          <li>✦ Vous n&apos;avez pas besoin d&apos;objet ? La <a href="/numerique" style={{ color: "#c9a96e" }}>vocapsule numérique</a> (fichier audio et QR code) est disponible dès 9,99 € TTC.</li>
+          <li>✦ Vous n&apos;avez pas besoin d&apos;objet ? La <a href="/numerique" style={{ color: "#c9a96e" }}>vocapsule numérique</a> (fichier audio et QR code) est disponible dès {formatEurFromCents(numSku.effectivePriceCents)} TTC.</li>
           <li>✦ Comment importer vos audios : <a href="/comment-ca-marche" style={{ color: "#c9a96e" }}>découvrez comment ça marche</a> ou consultez la <a href="/faq" style={{ color: "#c9a96e" }}>FAQ</a>. Voir aussi les <a href="/cgv" style={{ color: "#c9a96e" }}>CGV</a>.</li>
         </ul>
 
@@ -583,7 +648,7 @@ export default function ProduitPage() {
         textAlign: "center", padding: "0 24px 80px",
       }}>
         <a
-          href={`/produit/themes?format=${selectedFormat}`}
+          href={`/produit/themes?format=${selectedFormat}&variant=${selectedVariant}`}
           style={{
             display: "inline-block", padding: "16px 40px", borderRadius: 50,
             background: "linear-gradient(135deg, rgba(201,169,110,0.3), rgba(201,169,110,0.5))",
@@ -616,5 +681,13 @@ export default function ProduitPage() {
         }
       `}</style>
     </div>
+  );
+}
+
+export default function ProduitPage() {
+  return (
+    <Suspense>
+      <ProduitPageInner />
+    </Suspense>
   );
 }

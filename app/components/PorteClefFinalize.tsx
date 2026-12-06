@@ -1,10 +1,12 @@
 "use client";
 import { useState, useEffect } from "react";
+import { getAuth } from "firebase/auth";
 import { motion, AnimatePresence } from "framer-motion";
 import AuthModal from "./AuthModal";
 import { useAuth } from "../context/AuthContext";
 import { uploadAudiosToStorage } from "../lib/audioStorage";
 import type { CapsuleManifest } from "../lib/capsules";
+import { usePricing } from "../lib/usePricing";
 
 // ─── Formats de porte-clé (alignés sur /produit) ────────────────────────────
 const FORMATS = [
@@ -283,10 +285,59 @@ export default function PorteClefFinalize({
     initialEngravingFont || ENGRAVING_FONTS[0].family
   );
 
+  const { skus, formatEurFromCents } = usePricing();
+  const [promoInput, setPromoInput] = useState("");
+  const [appliedPromo, setAppliedPromo] = useState<{ code: string; discountCents: number; label: string } | null>(null);
+  const [promoMsg, setPromoMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [promoBusy, setPromoBusy] = useState(false);
+
+  useEffect(() => {
+    setNfcEnabled(initialNfcEnabled);
+  }, [initialNfcEnabled]);
+
   const currentFormat = FORMATS.find((f) => f.id === format) ?? FORMATS[0];
-  const baseCents = nfcEnabled ? NFC_PRICE_CENTS : QR_PRICE_CENTS;
-  const totalCents = baseCents + (advanceSmartMode || alreadyPaidCapsuleId ? 300 : 0);
+  const qrCents = skus.porte_clef_qr.effectivePriceCents || QR_PRICE_CENTS;
+  const nfcCents = skus.porte_clef_nfc.effectivePriceCents || NFC_PRICE_CENTS;
+  const smartOptCents = skus.option_smart.effectivePriceCents || 300;
+  const baseCents = nfcEnabled ? nfcCents : qrCents;
+  const subtotalCents = baseCents + (advanceSmartMode || alreadyPaidCapsuleId ? smartOptCents : 0);
+  const discountCents = appliedPromo ? Math.min(appliedPromo.discountCents, Math.max(0, subtotalCents - 50)) : 0;
+  const totalCents = subtotalCents - discountCents;
   const price = (totalCents / 100).toFixed(2).replace(".", ",");
+
+  const handleApplyPromo = async () => {
+    const code = promoInput.trim();
+    if (!code) return;
+    setPromoBusy(true);
+    setPromoMsg(null);
+    try {
+      const res = await fetch("/api/pricing/validate-code", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          code,
+          productType: "porteClef",
+          subtotalCents,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.valid) {
+        setAppliedPromo(null);
+        setPromoMsg({ ok: false, text: data.error || "Code invalide." });
+      } else {
+        setAppliedPromo({
+          code: data.code,
+          discountCents: data.discountCents,
+          label: data.label || data.code,
+        });
+        setPromoMsg({ ok: true, text: `Code ${data.code} appliqué (${data.label}).` });
+      }
+    } catch {
+      setPromoMsg({ ok: false, text: "Impossible de vérifier le code." });
+    } finally {
+      setPromoBusy(false);
+    }
+  };
 
   const effectiveEngraveName = wantEngraving ? engraveName.trim() : "";
   const isEngraveValid = !wantEngraving || effectiveEngraveName.length > 0;
@@ -351,22 +402,33 @@ export default function PorteClefFinalize({
         accentColor: accent,
         email: activeUser.email ?? "",
         manifest,
+        ...(appliedPromo ? { promoCode: appliedPromo.code } : {}),
+        expectedTotalCents: totalCents,
       };
 
-      const isDevUser =
-        process.env.NODE_ENV === "development" ||
+      const isAdminTestUser =
+        activeUser.uid === "P2zXABb32JWGnOT0TZicWLL35lk2" ||
+        activeUser.email?.toLowerCase() === "taochris66@hotmail.fr" ||
+        activeUser.email?.toLowerCase() === "vosekko@outlook.com" ||
         (!!process.env.NEXT_PUBLIC_DEV_UID && activeUser.uid === process.env.NEXT_PUBLIC_DEV_UID);
-      if (isDevUser) {
-        const devRes = await fetch("/api/stripe/checkout", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ ...payload, devBypass: true }),
-        });
-        const devData = await devRes.json();
-        if (devData.capsuleId) {
-          await storeCoverPhoto(coverPhoto);
-          window.location.href = `/capsule/${devData.capsuleId}`;
-          return;
+      if (isAdminTestUser) {
+        const fbUser = getAuth().currentUser;
+        const idToken = fbUser ? await fbUser.getIdToken() : "";
+        if (idToken) {
+          const devRes = await fetch("/api/stripe/checkout", {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              Authorization: `Bearer ${idToken}`,
+            },
+            body: JSON.stringify({ ...payload, devBypass: true }),
+          });
+          const devData = await devRes.json();
+          if (devData.capsuleId) {
+            await storeCoverPhoto(coverPhoto);
+            window.location.href = `/capsule/${devData.capsuleId}`;
+            return;
+          }
         }
       }
 
@@ -655,8 +717,8 @@ export default function PorteClefFinalize({
             </legend>
             <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
               {[
-                { enabled: false, title: "QR code gravé", detail: "Scannez le QR code avec l’appareil photo du téléphone.", price: "24,90 €" },
-                { enabled: true, title: "QR code + NFC au dos", detail: "Puce NFC autocollante au dos : approchez un téléphone compatible.", nfcNote: true, price: "27,90 €" },
+                { enabled: false, title: "QR code gravé", detail: "Scannez le QR code avec l’appareil photo du téléphone.", price: formatEurFromCents(qrCents) },
+                { enabled: true, title: "QR code + NFC au dos", detail: "Puce NFC autocollante au dos : approchez un téléphone compatible.", nfcNote: true, price: formatEurFromCents(nfcCents) },
               ].map((option) => (
                 <label key={option.title} style={{ display: "flex", alignItems: "center", gap: 12, padding: "12px 16px", borderRadius: 12, cursor: "pointer", background: nfcEnabled === option.enabled ? `${accent}12` : "rgba(255,255,255,0.03)", border: `1px solid ${nfcEnabled === option.enabled ? accent + "55" : "rgba(255,255,255,0.07)"}` }}>
                   <input type="radio" name="acces-porte-cle" checked={nfcEnabled === option.enabled} onChange={() => setNfcEnabled(option.enabled)} style={{ accentColor: accent, flexShrink: 0 }} />
@@ -715,7 +777,65 @@ export default function PorteClefFinalize({
                   Recherche intelligente et chapitres sur Vocapsule
                 </span>
                 <span style={{ fontFamily: "Georgia, serif", fontSize: 14, color: "#f0e8d8", whiteSpace: "nowrap" }}>
-                  3,00 €
+                  {formatEurFromCents(smartOptCents)}
+                </span>
+              </div>
+            )}
+
+            {/* Code promo éventuel */}
+            {!alreadyPaidCapsuleId && !advanceSmartMode && (
+              <div style={{ display: "flex", flexDirection: "column", gap: 6, marginTop: 4 }}>
+                <div style={{ display: "flex", gap: 8 }}>
+                  <input
+                    type="text"
+                    value={promoInput}
+                    onChange={(e) => setPromoInput(e.target.value.toUpperCase())}
+                    placeholder="Code promo ou coupon unique"
+                    style={{
+                      flex: 1,
+                      padding: "8px 12px",
+                      borderRadius: 10,
+                      background: "rgba(255,255,255,0.04)",
+                      border: "1px solid rgba(255,255,255,0.12)",
+                      color: "#f0e8d8",
+                      fontFamily: "Georgia, serif",
+                      fontSize: 12,
+                      outline: "none",
+                    }}
+                  />
+                  <button
+                    type="button"
+                    onClick={handleApplyPromo}
+                    disabled={promoBusy || !promoInput.trim()}
+                    style={{
+                      padding: "8px 14px",
+                      borderRadius: 10,
+                      cursor: promoBusy ? "wait" : "pointer",
+                      background: `${accent}22`,
+                      border: `1px solid ${accent}55`,
+                      color: "#f0e8d8",
+                      fontFamily: "Georgia, serif",
+                      fontSize: 12,
+                    }}
+                  >
+                    {promoBusy ? "…" : "Appliquer"}
+                  </button>
+                </div>
+                {promoMsg && (
+                  <span style={{ fontFamily: "Georgia, serif", fontSize: 11, color: promoMsg.ok ? "#57c88a" : "#e07040" }}>
+                    {promoMsg.text}
+                  </span>
+                )}
+              </div>
+            )}
+
+            {appliedPromo && discountCents > 0 && (
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
+                <span style={{ fontFamily: "Georgia, serif", fontSize: 13, color: "#57c88a" }}>
+                  Remise {appliedPromo.label}
+                </span>
+                <span style={{ fontFamily: "Georgia, serif", fontSize: 13, color: "#57c88a", whiteSpace: "nowrap" }}>
+                  -{(discountCents / 100).toFixed(2).replace(".", ",")} €
                 </span>
               </div>
             )}
