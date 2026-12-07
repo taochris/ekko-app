@@ -107,7 +107,7 @@ export default function CGVPage() {
             Conditions Générales de Vente
           </h1>
           <p className="ekko-serif" style={{ fontSize: 13, color: "rgba(240,232,216,0.35)" }}>
-            Version du 25 septembre 2026 — VOSEKKO · www.vosekko.com
+            Version du 7 décembre 2026 — VOSEKKO · www.vosekko.com
           </p>
           <div style={{ height: 1, background: "rgba(255,255,255,0.06)", marginTop: 28 }} />
         </div>
@@ -248,7 +248,7 @@ export default function CGVPage() {
           </Ul>
           <h3 className="ekko-serif" style={{ fontSize: 15, color: accent, marginTop: 24, marginBottom: 10, fontWeight: 400 }}>Livraison du porte-clé</h3>
           <P>
-            Le porte-clé est fabriqué et envoyé à l&apos;adresse fournie lors du paiement. Le délai annoncé est généralement de 5 à 7 jours ouvrés après confirmation du paiement, fabrication et expédition comprises. En cas de retard, le client peut contacter VosEkko pour obtenir des informations et exercer les droits prévus par le Code de la consommation en matière de livraison.
+            Le porte-clé est fabriqué et envoyé à l&apos;adresse fournie lors du paiement. Le délai annoncé est généralement de 5 à 7 jours ouvrés après confirmation du paiement, fabrication et expédition comprises, hors Suisse. Pour la Suisse, le délai estimé est de 7 à 12 jours ouvrés, fabrication et expédition comprises, avec une marge pour le dédouanement. En cas de retard, le client peut contacter VosEkko pour obtenir des informations et exercer les droits prévus par le Code de la consommation en matière de livraison.
           </P>
           <P>
             Le QR code gravé donne accès à la vocapsule. Si l&apos;option NFC a été commandée, la puce autocollante posée au dos ouvre le même lien sur un téléphone compatible. La lecture NFC dépend du téléphone : certains modèles anciens (notamment les iPhone antérieurs au modèle 7) ou sans puce NFC ne la lisent pas, et certains réglages, coques épaisses ou métalliques peuvent la gêner. Les modèles compatibles et les conseils d&apos;utilisation sont indiqués dans la FAQ. Dans tous les cas, le QR code gravé permet d&apos;accéder à la vocapsule. Le fichier audio associé au porte-clé est conservé 20 ans à compter de sa création, quelle que soit l&apos;option QR ou QR + NFC choisie.
@@ -382,7 +382,7 @@ export default function CGVPage() {
         {/* Footer */}
         <div style={{ height: 1, background: "rgba(255,255,255,0.06)", marginBottom: 24 }} />
         <p className="ekko-serif" style={{ fontSize: 12, color: "rgba(240,232,216,0.25)", textAlign: "center" }}>
-          CGV — version du 25 septembre 2026 · VosEkko ·{" "}
+          CGV — version du 7 décembre 2026 · VosEkko ·{" "}
           <a href="mailto:vosekko@outlook.com" style={{ color: "rgba(240,232,216,0.35)" }}>
             vosekko@outlook.com
           </a>
