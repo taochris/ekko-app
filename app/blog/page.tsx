@@ -21,6 +21,26 @@ type Article = {
 const ARTICLES: Article[] = [
   // ── Inspirations & souvenirs ──────────────────────────────────────────────
   {
+    slug: "cadeau-original-grands-parents",
+    tag: "Cadeaux · Émotions",
+    tagColor: "#c9a96e",
+    title: "Quel cadeau original et touchant offrir à ses grands-parents ?",
+    excerpt: "Offrez à vos grands-parents un cadeau original et touchant : les voix de toute leur famille, accessibles d'un simple geste grâce au NFC.",
+    date: "Décembre 2026",
+    readTime: "5 min",
+    category: "inspiration",
+  },
+  {
+    slug: "cadeau-original-touchant",
+    tag: "Idées cadeaux · Émotion",
+    tagColor: "#c9a96e",
+    title: "Quel cadeau original et touchant offrir à une personne que l'on aime ?",
+    excerpt: "Et si le plus beau des cadeaux était un souvenir à revivre ? Découvrez des idées de cadeaux originaux, personnels et chargés d'émotions.",
+    date: "Décembre 2026",
+    readTime: "4 min",
+    category: "inspiration",
+  },
+  {
     slug: "flirter-selon-les-generations",
     tag: "Amour · Séduction",
     tagColor: "#e8637a",
