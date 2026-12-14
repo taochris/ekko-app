@@ -1,4 +1,5 @@
 "use client";
+import { CookieSettings } from "../components/CookieBanner";
 import { useRouter } from "next/navigation";
 import BlobBackground from "../components/BlobBackground";
 
@@ -107,7 +108,7 @@ export default function CGVPage() {
             Conditions Générales de Vente
           </h1>
           <p className="ekko-serif" style={{ fontSize: 13, color: "rgba(240,232,216,0.35)" }}>
-            Version du 7 décembre 2026 — VOSEKKO · www.vosekko.com
+            Version du 14 décembre 2026 — VOSEKKO · www.vosekko.com
           </p>
           <div style={{ height: 1, background: "rgba(255,255,255,0.06)", marginTop: 28 }} />
         </div>
@@ -267,6 +268,8 @@ export default function CGVPage() {
 
         {/* Article 8 */}
         <Section title="Article 8 — Protection des données personnelles (RGPD)">
+          <P>La mesure des visites et des ventes est facultative. Refuser ou retirer votre accord ne change ni le prix ni le traitement de votre commande. Consultez la <a href="/rgpd#cookies" style={{ textDecoration: "underline" }}>politique de confidentialité</a> pour connaître les données concernées et les modalités de retrait.</P>
+          <CookieSettings />
           <P>
             VosEkko s&apos;engage à traiter vos données personnelles dans le strict respect du Règlement Général sur la Protection des Données (RGPD — Règlement UE 2016/679) et de la loi Informatique et Libertés modifiée.
           </P>
@@ -278,11 +281,12 @@ export default function CGVPage() {
             <Li><strong style={{ color: "#f0e8d8" }}>Fichier vocapsule (audio final)</strong> — résultat du traitement. Hébergé dans Google Cloud Storage pendant 7 jours, 1 an ou 2 ans pour le produit numérique selon l&apos;option choisie, ou pendant 20 ans pour un porte-clé, à compter de sa création.</Li>
             <Li><strong style={{ color: "#f0e8d8" }}>Métadonnées de la commande</strong> — identifiant de capsule, thème, format, gravure, option NFC, date de création et statut. Stockées dans Firestore. Aucune donnée de carte bancaire n&apos;est conservée par VosEkko — le paiement est géré exclusivement par Stripe.</Li>
             <Li><strong style={{ color: "#f0e8d8" }}>Livraison du porte-clé</strong> — nom, adresse de livraison et numéro de téléphone recueillis à la commande, utilisés pour fabriquer et expédier le produit ainsi que pour traiter les demandes liées à la commande.</Li>
-            <Li><strong style={{ color: "#f0e8d8" }}>Identifiant Stripe</strong> — référence technique de la transaction (ex. cs_xxx). Conservé uniquement à des fins de justification comptable et de service client.</Li>
+            <Li><strong style={{ color: "#f0e8d8" }}>Identifiant Stripe</strong> — référence technique de la transaction (ex. cs_xxx). Utilisé pour la comptabilité et le service client. Avec votre accord, une référence dérivée permet de compter chaque achat une seule fois dans Google Analytics.</Li>
           </Ul>
 
           <h3 className="ekko-serif" style={{ fontSize: 15, color: accent, marginTop: 24, marginBottom: 10, fontWeight: 400 }}>8.2 — Base légale du traitement</h3>
           <Ul>
+            <Li>Consentement (article 6, paragraphe 1, point a du RGPD) — mesure facultative de la fréquentation et des ventes, y compris le rapprochement des achats et des visites pour évaluer nos campagnes.</Li>
             <Li>Exécution du contrat (art. 6.1.b RGPD) — pour la création du compte, le traitement des audios et la livraison de la vocapsule.</Li>
             <Li>Obligation légale (art. 6.1.c RGPD) — pour la conservation des données comptables.</Li>
             <Li>Intérêt légitime (art. 6.1.f RGPD) — pour la sécurité et la prévention des abus.</Li>
@@ -304,7 +308,8 @@ export default function CGVPage() {
             <Li><strong style={{ color: "#f0e8d8" }}>Stripe (UE)</strong> — traitement sécurisé des paiements. Stripe est certifié PCI-DSS.</Li>
             <Li><strong style={{ color: "#f0e8d8" }}>Resend</strong> — envoi des emails relatifs à la commande.</Li>
             <Li><strong style={{ color: "#f0e8d8" }}>Transporteur chargé de la livraison</strong> — transmission des seules coordonnées nécessaires à l&apos;expédition du porte-clé.</Li>
-            <Li><strong style={{ color: "#f0e8d8" }}>Vercel</strong> — hébergement de l&apos;application web (infrastructure serverless).</Li>
+            <Li>Vercel — hébergement du site et, avec votre accord, mesure de fréquentation via Vercel Analytics.</Li>
+            <Li>Google — avec votre accord, mesure des visites et des ventes via Google Analytics 4.</Li>
           </Ul>
           <P>Aucune donnée n&apos;est vendue, cédée ou partagée à des fins publicitaires ou commerciales.</P>
 
@@ -382,7 +387,7 @@ export default function CGVPage() {
         {/* Footer */}
         <div style={{ height: 1, background: "rgba(255,255,255,0.06)", marginBottom: 24 }} />
         <p className="ekko-serif" style={{ fontSize: 12, color: "rgba(240,232,216,0.25)", textAlign: "center" }}>
-          CGV — version du 7 décembre 2026 · VosEkko ·{" "}
+          CGV — version du 14 décembre 2026 · VosEkko ·{" "}
           <a href="mailto:vosekko@outlook.com" style={{ color: "rgba(240,232,216,0.35)" }}>
             vosekko@outlook.com
           </a>

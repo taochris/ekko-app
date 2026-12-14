@@ -2,7 +2,7 @@ import { GA_CURRENCY, GaCheckoutSummary, GaItem, buildGaItems } from "./ga4Items
 import { parseGaClientId, parseGaSessionId } from "./gaCookies";
 
 export const GA_MEASUREMENT_ID = "G-HSCJ0SY2NK";
-const CONSENT_KEY = "ekko-cookie-consent";
+export const CONSENT_KEY = "ekko-cookie-consent-v2";
 const TEST_KEY = "ekko-ga-test";
 
 declare global {
@@ -49,7 +49,9 @@ export function isTrackingAllowedHost(): boolean {
 
 export function getConsentSnapshot(): string | null {
   try {
-    return localStorage.getItem(CONSENT_KEY);
+    const value = JSON.parse(localStorage.getItem(CONSENT_KEY) || "null");
+    if (typeof value?.until !== "number" || value.until <= Date.now()) return null;
+    return value.choice === "accepted" || value.choice === "rejected" ? value.choice : null;
   } catch {
     return null;
   }

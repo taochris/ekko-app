@@ -1,4 +1,5 @@
 "use client";
+import { CookieSettings } from "../components/CookieBanner";
 import { useRouter } from "next/navigation";
 import { motion } from "framer-motion";
 import BlobBackground from "../components/BlobBackground";
@@ -82,7 +83,7 @@ export default function RGPDPage() {
               Politique de confidentialité
             </h1>
             <p className="ekko-serif" style={{ fontSize: 13, color: "rgba(240,232,216,0.35)" }}>
-              En vigueur au 5 mai 2026 — Service VOSEKKO · www.vosekko.com
+              En vigueur au 14 décembre 2026 — Service VOSEKKO · www.vosekko.com
             </p>
             <div style={{ height: 1, background: "rgba(255,255,255,0.06)", marginTop: 28 }} />
           </div>
@@ -167,7 +168,7 @@ export default function RGPDPage() {
             <Li>
               <div>
                 <strong style={{ color: "#f0e8d8" }}>Identifiant de transaction Stripe</strong><br />
-                Finalité : justification comptable, traçabilité en cas de litige.<br />
+                Finalité : justification comptable, traçabilité en cas de litige et, avec votre accord, création d’une référence de mesure distincte (section 7).<br />
                 Durée : 10 ans (obligation légale française).
               </div>
             </Li>
@@ -176,6 +177,7 @@ export default function RGPDPage() {
 
         <Section title="3 — Base légale des traitements">
           <Ul>
+            <Li>Consentement (article 6, paragraphe 1, point a du RGPD) — mesure facultative de la fréquentation et des ventes, y compris le rapprochement des achats et des visites pour évaluer nos campagnes.</Li>
             <Li><strong style={{ color: "#f0e8d8" }}>Exécution du contrat (art. 6.1.b RGPD)</strong> — création du compte, traitement des audios, accès à la vocapsule et livraison du porte-clé commandé.</Li>
             <Li><strong style={{ color: "#f0e8d8" }}>Obligation légale (art. 6.1.c RGPD)</strong> — conservation des données comptables (10 ans).</Li>
             <Li><strong style={{ color: "#f0e8d8" }}>Intérêt légitime (art. 6.1.f RGPD)</strong> — sécurité de la plateforme, prévention des abus.</Li>
@@ -190,7 +192,8 @@ export default function RGPDPage() {
             <Li><strong style={{ color: "#f0e8d8" }}>Stripe (UE, certifié PCI-DSS)</strong> — traitement sécurisé des paiements. VosEkko ne voit jamais vos données de carte.</Li>
             <Li><strong style={{ color: "#f0e8d8" }}>Resend</strong> — envoi des emails liés aux commandes.</Li>
             <Li><strong style={{ color: "#f0e8d8" }}>Transporteur</strong> — accès aux coordonnées nécessaires à l&apos;expédition d&apos;un porte-clé commandé.</Li>
-            <Li><strong style={{ color: "#f0e8d8" }}>Vercel</strong> — hébergement de l'application web (infrastructure serverless, sans accès aux données utilisateurs).</Li>
+            <Li>Vercel — hébergement du site et, avec votre accord, mesure de fréquentation via Vercel Analytics.</Li>
+            <Li>Google — avec votre accord, mesure des visites et des ventes via Google Analytics 4.</Li>
           </Ul>
         </Section>
 
@@ -238,18 +241,16 @@ export default function RGPDPage() {
           </Ul>
         </Section>
 
-        <Section title="7 — Cookies et traceurs">
-          <P>
-            VOSEKKO n&apos;utilise aucun cookie publicitaire ni traceur tiers à des fins de revente ou de ciblage commercial.
-          </P>
-          <P>
-            Deux catégories d&apos;éléments sont utilisées sur le site :
-          </P>
-          <Ul>
-            <Li><strong style={{ color: "#f0e8d8" }}>Stockage technique strictement nécessaire</strong> — jetons d&apos;authentification Firebase et mémorisation de votre choix de consentement, indispensables au fonctionnement du service et de votre compte.</Li>
-            <Li><strong style={{ color: "#f0e8d8" }}>Mesure d&apos;audience (soumise à votre consentement)</strong> — Google Analytics et Vercel Analytics sont activés uniquement si vous cliquez sur « Accepter » dans le bandeau cookies lors de votre visite, afin de mesurer la fréquentation et d&apos;améliorer les performances du site. En cas de refus, aucun traceur analytique n&apos;est chargé.</Li>
-          </Ul>
-        </Section>
+        <div id="cookies" style={{scrollMarginTop: 80}}>
+          <Section title="7 — Cookies et mesure des ventes">
+            <P>Le fonctionnement du compte et la mémorisation de vos préférences nécessitent un stockage technique. Vous pouvez utiliser le site et commander sans accepter la mesure d’audience.</P>
+            <P>Si vous choisissez « Accepter », VOSEKKO active Google Analytics 4 et Vercel Analytics pour mesurer la fréquentation et améliorer le site. Google Analytics nous aide aussi à comprendre quelles campagnes conduisent à une commande en reliant vos achats à vos visites.</P>
+            <P>Nous mesurons aussi les étapes de création de votre vocapsule, notamment les imports, l’utilisation de la recherche assistée et le choix des options. Les cookies Google Analytics (_ga et _ga_HSCJ0SY2NK) permettent de reconnaître un navigateur et une session. Lors du passage au paiement, nous enregistrons les identifiants de mesure avec la commande. Après confirmation du paiement, notre serveur peut transmettre à Google ces identifiants, une référence dérivée de la transaction, les produits, le montant, la devise et le code promotionnel éventuel. Cette référence permet d’éviter les doublons. Les enregistrements vocaux et les données de carte bancaire ne font pas partie de cet événement.</P>
+            <P>Nous mémorisons votre choix pendant 180 jours dans ce navigateur. Pour le retirer, sélectionnez « Gérer mes cookies » puis « Refuser ». Ce retrait concerne les mesures futures et ne remet pas en cause les traitements déjà effectués. Vous pouvez aussi modifier votre choix depuis le bas de la page d’accueil.</P>
+            <CookieSettings />
+            <P>Consultez les politiques de <a href="https://policies.google.com/privacy?hl=fr" style={{textDecoration:"underline"}}>Google</a> et de <a href="https://vercel.com/legal/privacy-policy" style={{textDecoration:"underline"}}>Vercel</a> pour en savoir plus.</P>
+          </Section>
+        </div>
 
         <Section title="8 — Modifications de la politique">
           <P>
@@ -262,7 +263,7 @@ export default function RGPDPage() {
         {/* Footer */}
         <div style={{ height: 1, background: "rgba(255,255,255,0.06)", marginBottom: 24 }} />
         <p className="ekko-serif" style={{ fontSize: 12, color: "rgba(240,232,216,0.25)", textAlign: "center" }}>
-          Politique de confidentialité en vigueur au 5 mai 2026 · VosEkko ·{" "}
+          Politique de confidentialité en vigueur au 14 décembre 2026 · VosEkko ·{" "}
           <a href="mailto:vosekko@outlook.com" style={{ color: "rgba(240,232,216,0.35)" }}>vosekko@outlook.com</a>
         </p>
 

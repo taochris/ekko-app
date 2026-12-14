@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import type Stripe from "stripe";
 import { FieldValue } from "firebase-admin/firestore";
 import { getAdminFirestore } from "./firebaseAdmin";
@@ -6,14 +7,15 @@ import { GA_CURRENCY, GaItem, buildGaItems } from "./ga4Items";
 const MEASUREMENT_ID = "G-HSCJ0SY2NK";
 const CLAIM_TTL_MS = 30 * 1000;
 
-export function sanitizeGaIdentifiers(input: unknown): { ga4ClientId?: string; ga4SessionId?: string; ga4Test?: boolean } {
+export function sanitizeGaIdentifiers(input: unknown) {
   const a = (input ?? {}) as { clientId?: unknown; sessionId?: unknown; test?: unknown };
   const clientId = typeof a.clientId === "string" && /^\d{1,12}\.\d{1,12}$/.test(a.clientId) ? a.clientId : undefined;
   const sessionId = typeof a.sessionId === "string" && /^\d{8,12}$/.test(a.sessionId) ? a.sessionId : undefined;
+  // Clear identifiers from a previous checkout of the same capsule on refusal.
   return {
-    ...(clientId ? { ga4ClientId: clientId } : {}),
-    ...(sessionId ? { ga4SessionId: sessionId } : {}),
-    ...(clientId && a.test === true ? { ga4Test: true } : {}),
+    ga4ClientId: clientId ?? null,
+    ga4SessionId: clientId && sessionId ? sessionId : null,
+    ga4Test: Boolean(clientId && a.test === true),
   };
 }
 
@@ -53,7 +55,7 @@ export function buildPurchaseBody(
       {
         name: "purchase",
         params: {
-          transaction_id: session.id,
+          transaction_id: createHash("sha256").update(session.id).digest("hex"),
           currency: (session.currency ?? GA_CURRENCY).toUpperCase(),
           value: (session.amount_total ?? 0) / 100,
           ...(session.metadata?.promoCode ? { coupon: session.metadata.promoCode } : {}),

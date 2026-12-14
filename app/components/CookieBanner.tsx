@@ -1,171 +1,94 @@
 "use client";
-import { useState, useEffect } from "react";
-import { motion, AnimatePresence } from "framer-motion";
+import { useEffect, useRef, useState } from "react";
+import { CONSENT_KEY, GA_MEASUREMENT_ID, getConsentSnapshot } from "../lib/analytics";
 
-const COOKIE_CONSENT_KEY = "ekko-cookie-consent";
-
-export default function CookieBanner() {
-  const [show, setShow] = useState(false);
-  const [consent, setConsent] = useState<"accepted" | "rejected" | null>(null);
-
-  useEffect(() => {
-    const stored = localStorage.getItem(COOKIE_CONSENT_KEY) as "accepted" | "rejected" | null;
-    if (stored) {
-      setConsent(stored);
-    } else {
-      setShow(true);
-    }
-  }, []);
-
-  const handleAccept = () => {
-    localStorage.setItem(COOKIE_CONSENT_KEY, "accepted");
-    setConsent("accepted");
-    setShow(false);
-    // Recharger pour activer les analytics
-    window.location.reload();
-  };
-
-  const handleReject = () => {
-    localStorage.setItem(COOKIE_CONSENT_KEY, "rejected");
-    setConsent("rejected");
-    setShow(false);
-  };
-
-  if (!show) return null;
-
-  return (
-    <AnimatePresence>
-      {show && (
-        <motion.div
-          initial={{ opacity: 0, y: 20 }}
-          animate={{ opacity: 1, y: 0 }}
-          exit={{ opacity: 0, y: 20 }}
-          transition={{ duration: 0.4 }}
-          style={{
-            position: "fixed",
-            bottom: 0,
-            left: 0,
-            right: 0,
-            zIndex: 9999,
-            padding: "24px",
-            background: "rgba(13, 10, 15, 0.95)",
-            backdropFilter: "blur(12px)",
-            borderTop: "1px solid rgba(201, 169, 110, 0.15)",
-            boxShadow: "0 -8px 32px rgba(0, 0, 0, 0.4)",
-          }}
-        >
-          <div
-            style={{
-              maxWidth: 900,
-              margin: "0 auto",
-              display: "flex",
-              flexDirection: "column",
-              gap: 20,
-            }}
-          >
-            <div style={{ flex: 1 }}>
-              <h3
-                style={{
-                  fontFamily: "Georgia, serif",
-                  fontSize: 16,
-                  fontWeight: 600,
-                  color: "#f0e8d8",
-                  marginBottom: 10,
-                }}
-              >
-                Cookies et suivi
-              </h3>
-              <p
-                style={{
-                  fontFamily: "Georgia, serif",
-                  fontSize: 13,
-                  lineHeight: 1.6,
-                  color: "rgba(240, 232, 216, 0.7)",
-                  marginBottom: 8,
-                }}
-              >
-                Nous utilisons des cookies limités au suivi de votre navigation pour améliorer les performances du site.
-                Vos données ne sont jamais partagées avec des sites ou organisations publicitaires.
-              </p>
-              <p
-                style={{
-                  fontFamily: "Georgia, serif",
-                  fontSize: 12,
-                  lineHeight: 1.5,
-                  color: "rgba(240, 232, 216, 0.45)",
-                  fontStyle: "italic",
-                }}
-              >
-                Vous pouvez modifier votre choix à tout moment.
-              </p>
-            </div>
-
-            <div
-              style={{
-                display: "flex",
-                gap: 12,
-                flexWrap: "wrap",
-                justifyContent: "flex-end",
-              }}
-            >
-              <button
-                onClick={handleReject}
-                style={{
-                  padding: "12px 24px",
-                  borderRadius: 12,
-                  border: "1px solid rgba(255, 255, 255, 0.1)",
-                  background: "rgba(255, 255, 255, 0.04)",
-                  color: "rgba(240, 232, 216, 0.7)",
-                  fontFamily: "Georgia, serif",
-                  fontSize: 13,
-                  cursor: "pointer",
-                  transition: "all 0.2s",
-                }}
-                onMouseEnter={(e) => {
-                  e.currentTarget.style.background = "rgba(255, 255, 255, 0.08)";
-                  e.currentTarget.style.borderColor = "rgba(255, 255, 255, 0.15)";
-                }}
-                onMouseLeave={(e) => {
-                  e.currentTarget.style.background = "rgba(255, 255, 255, 0.04)";
-                  e.currentTarget.style.borderColor = "rgba(255, 255, 255, 0.1)";
-                }}
-              >
-                Refuser
-              </button>
-              <button
-                onClick={handleAccept}
-                style={{
-                  padding: "12px 24px",
-                  borderRadius: 12,
-                  border: "1px solid rgba(201, 169, 110, 0.3)",
-                  background: "rgba(201, 169, 110, 0.15)",
-                  color: "#c9a96e",
-                  fontFamily: "Georgia, serif",
-                  fontSize: 13,
-                  fontWeight: 500,
-                  cursor: "pointer",
-                  transition: "all 0.2s",
-                }}
-                onMouseEnter={(e) => {
-                  e.currentTarget.style.background = "rgba(201, 169, 110, 0.25)";
-                  e.currentTarget.style.borderColor = "rgba(201, 169, 110, 0.5)";
-                }}
-                onMouseLeave={(e) => {
-                  e.currentTarget.style.background = "rgba(201, 169, 110, 0.15)";
-                  e.currentTarget.style.borderColor = "rgba(201, 169, 110, 0.3)";
-                }}
-              >
-                Accepter
-              </button>
-            </div>
-          </div>
-        </motion.div>
-      )}
-    </AnimatePresence>
-  );
+const openEvent = "vosekko:preferences";
+export function CookieSettings() {
+  return <button type="button" onClick={() => window.dispatchEvent(new Event(openEvent))}
+    style={{ color: "#d7bb88", fontSize: 14, textDecoration: "underline", cursor: "pointer", alignSelf: "flex-start" }}>
+    Gérer mes cookies
+  </button>;
 }
 
-export function getCookieConsent(): "accepted" | "rejected" | null {
-  if (typeof window === "undefined") return null;
-  return localStorage.getItem(COOKIE_CONSENT_KEY) as "accepted" | "rejected" | null;
+function consentRecord(accept: boolean) {
+  return JSON.stringify({ choice: accept ? "accepted" : "rejected", until: Date.now() + 180 * 86400000 });
+}
+
+function clearAudienceCookies() {
+  const domain = location.hostname.split(".").slice(-2).join(".");
+  for (const pair of document.cookie.split(";")) {
+    const name = pair.trim().split("=")[0];
+    if (name !== "_ga" && name !== "_ga_" + GA_MEASUREMENT_ID.slice(2)) continue;
+    for (const suffix of ["", "; Domain=" + location.hostname, "; Domain=" + domain]) {
+      document.cookie = name + "=; Max-Age=0; Path=/" + suffix;
+    }
+  }
+}
+
+export default function CookieBanner() {
+  const [visible, show] = useState(false);
+  const [error, setError] = useState(false);
+  const panel = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const open = () => {
+      show(true);
+      requestAnimationFrame(() => panel.current?.focus({ preventScroll: true }));
+    };
+    const sync = () => {
+      const current = getConsentSnapshot();
+      show(!current);
+      if (current !== "accepted") {
+        Object.assign(window, { ["ga-disable-" + GA_MEASUREMENT_ID]: true });
+        clearAudienceCookies();
+        if (window.gtag) location.reload();
+      }
+    };
+    const storage = (e: StorageEvent) => {
+      if (!e.key || e.key === CONSENT_KEY) sync();
+    };
+    sync();
+    window.addEventListener(openEvent, open);
+    window.addEventListener("storage", storage);
+    return () => {
+      window.removeEventListener(openEvent, open);
+      window.removeEventListener("storage", storage);
+    };
+  }, []);
+
+  function choose(accept: boolean) {
+    const previous = getConsentSnapshot();
+    try {
+      localStorage.setItem(CONSENT_KEY, consentRecord(accept));
+    } catch {
+      setError(true);
+      if (!accept) show(false);
+      return;
+    }
+    if (!accept) {
+      Object.assign(window, { ["ga-disable-" + GA_MEASUREMENT_ID]: true });
+      clearAudienceCookies();
+    }
+    show(false);
+    if (accept !== (previous === "accepted")) location.reload();
+  }
+  if (!visible) return null;
+  return <div ref={panel} tabIndex={-1} role="region" aria-label="Préférences de mesure d’audience"
+    style={{ position:"fixed", inset:"auto 0 0", zIndex:9999, background:"#151117", color:"#f0e8d8",
+      padding:"18px 20px max(18px, env(safe-area-inset-bottom))", borderTop:"1px solid #675336",
+      maxHeight:"80dvh", overflowY:"auto", boxShadow:"0 -8px 32px #0005" }}>
+    <div style={{maxWidth:850, margin:"auto", font:"15px/1.5 Georgia, serif"}}>
+      <strong style={{fontSize:18}}>Mesure d’audience et des ventes</strong>
+      <p style={{margin:"8px 0"}}>Avec votre accord, VOSEKKO utilise Google Analytics et Vercel Analytics pour mesurer la fréquentation du site. Google Analytics relie aussi vos achats à vos visites pour évaluer nos campagnes. Vous pouvez commander sans accepter.</p>
+      <p>Modifiez votre choix à tout moment via « Gérer mes cookies ».{" "}
+        <a href="/rgpd#cookies" target="_blank" rel="noopener noreferrer" style={{color:"#e5c28a",textDecoration:"underline"}}>En savoir plus</a>
+      </p>
+      {error && <p role="alert">Stockage indisponible. La mesure reste désactivée.</p>}
+      <div style={{display:"flex", gap:12, marginTop:14, flexWrap:"wrap"}}>
+        {[false,true].map(value => <button key={String(value)} type="button" onClick={() => choose(value)}
+          style={{padding:"10px 24px",minHeight:44,background:"#30271e",border:"1px solid #c9a96e",borderRadius:10,color:"#f5deb3",cursor:"pointer"}}>
+          {value ? "Accepter" : "Refuser"}
+        </button>)}
+      </div>
+    </div>
+  </div>;
 }

@@ -1,4 +1,5 @@
 "use client";
+import { CookieSettings } from "./CookieBanner";
 import { useState, useEffect } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import BlobBackground from "./BlobBackground";
@@ -1045,6 +1046,7 @@ export default function HomePage() {
                       textDecoration: "none", transition: "color 0.2s",
                     }}>{l.text}</a>
                   ))}
+                  {col.title === "Informations" && <CookieSettings />}
                 </div>
               </div>
             ))}
