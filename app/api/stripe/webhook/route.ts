@@ -4,6 +4,7 @@ import { Resend } from "resend";
 import { getTrustedServerOrigin } from "../../../lib/adminAuth";
 import { getCapsule, markCapsulePaid, markCapsulePaidAwaitingSelection, updateCapsule } from "../../../lib/capsules";
 import { buildKeychainEmail, buildAdminOrderEmail, generateLightBurnSVG, sendPushover, shortQrUrl } from "../../../lib/order-emails";
+import { getLineAmounts, sendGa4PurchaseOnce } from "../../../lib/ga4Server";
 import { finalizePromoRedemptionTransaction, releasePromoReservationTransaction } from "../../../lib/pricing";
 
 export const runtime = "nodejs";
@@ -141,6 +142,8 @@ export async function POST(req: NextRequest) {
       );
       return NextResponse.json({ received: true, awaitingPayment: true });
     }
+
+    await sendGa4PurchaseOnce(session, capsuleId, await getLineAmounts(stripe, session.id));
 
     const isPorteClef = session.metadata?.productType === "porteClef";
     const origin = getTrustedServerOrigin();
@@ -291,6 +294,13 @@ export async function POST(req: NextRequest) {
         { status: 500 }
       );
     }
+  }
+
+  // Paiement différé confirmé par Stripe : seul l'événement GA4 `purchase` est géré ici (les paiements du site sont uniquement par carte).
+  if (event.type === "checkout.session.async_payment_succeeded") {
+    const session = event.data.object as Stripe.Checkout.Session;
+    const capsuleId = session.metadata?.capsuleId;
+    if (capsuleId) await sendGa4PurchaseOnce(session, capsuleId, await getLineAmounts(stripe, session.id));
   }
 
   // Libération automatique d'un coupon réservé lorsque le client abandonne sa session Stripe Checkout

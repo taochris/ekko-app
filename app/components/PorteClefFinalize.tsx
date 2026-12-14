@@ -1,6 +1,7 @@
 "use client";
 import { useState, useEffect } from "react";
 import { getAuth } from "firebase/auth";
+import { getGaIdentifiers, trackBeginCheckout, trackNfcSelected } from "../lib/analytics";
 import { motion, AnimatePresence } from "framer-motion";
 import AuthModal from "./AuthModal";
 import { useAuth } from "../context/AuthContext";
@@ -435,10 +436,11 @@ export default function PorteClefFinalize({
       const res = await fetch("/api/stripe/checkout", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ...payload, coverPhotoName: coverPhoto?.name ?? null }),
+        body: JSON.stringify({ ...payload, analytics: getGaIdentifiers(), coverPhotoName: coverPhoto?.name ?? null }),
       });
       const data = await res.json();
       if (data.url) {
+        trackBeginCheckout(data.analytics);
         await storeCoverPhoto(coverPhoto);
         window.location.href = data.url;
       } else {
@@ -721,7 +723,7 @@ export default function PorteClefFinalize({
                 { enabled: true, title: "QR code + NFC au dos", detail: "Puce NFC autocollante au dos : approchez un téléphone compatible.", nfcNote: true, price: formatEurFromCents(nfcCents) },
               ].map((option) => (
                 <label key={option.title} style={{ display: "flex", alignItems: "center", gap: 12, padding: "12px 16px", borderRadius: 12, cursor: "pointer", background: nfcEnabled === option.enabled ? `${accent}12` : "rgba(255,255,255,0.03)", border: `1px solid ${nfcEnabled === option.enabled ? accent + "55" : "rgba(255,255,255,0.07)"}` }}>
-                  <input type="radio" name="acces-porte-cle" checked={nfcEnabled === option.enabled} onChange={() => setNfcEnabled(option.enabled)} style={{ accentColor: accent, flexShrink: 0 }} />
+                  <input type="radio" name="acces-porte-cle" checked={nfcEnabled === option.enabled} onChange={() => { setNfcEnabled(option.enabled); if (option.enabled) trackNfcSelected("finalize"); }} style={{ accentColor: accent, flexShrink: 0 }} />
                   <span style={{ flex: 1 }}>
                     <span style={{ display: "block", fontFamily: "Georgia, serif", fontSize: 14, color: "#f0e8d8" }}>{option.title}</span>
                     <span style={{ fontFamily: "Georgia, serif", fontSize: 11, color: "rgba(240,232,216,0.55)", lineHeight: 1.5 }}>

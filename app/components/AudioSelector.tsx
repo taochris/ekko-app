@@ -2,6 +2,7 @@
 import { useState, useMemo, useEffect, useRef } from "react";
 import { motion } from "framer-motion";
 import { computeStableAudioId } from "../lib/audioStorage";
+import { trackAiSearchUsed } from "../lib/analytics";
 import BookmarkEditor from "./BookmarkEditor";
 import type { BookmarkDraftItem, CapsuleManifest } from "../lib/capsules";
 
@@ -439,6 +440,7 @@ export default function AudioSelector({
         throw new Error(data.error || "Erreur lors de la recherche");
       }
       setSearchHits(data.results ?? []);
+      trackAiSearchUsed((data.results ?? []).length);
       setNoRelevantMatch(Boolean(data.noRelevantMatch));
     } catch (err) {
       setSearchError((err as Error).message);

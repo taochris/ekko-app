@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import Stripe from "stripe";
 import { getTrustedServerOrigin } from "../../../../lib/adminAuth";
 import { getCapsule, markCapsulePaid, markCapsulePaidAwaitingSelection } from "../../../../lib/capsules";
+import { getLineAmounts, sendGa4PurchaseOnce } from "../../../../lib/ga4Server";
 import { finalizePromoRedemptionTransaction } from "../../../../lib/pricing";
 
 export const runtime = "nodejs";
@@ -51,6 +52,8 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   if (session.metadata?.capsuleId !== capsuleId) {
     return NextResponse.json({ error: "Session ne correspond pas à cette capsule" }, { status: 403 });
   }
+
+  await sendGa4PurchaseOnce(session, capsuleId, await getLineAmounts(stripe, sessionId));
 
   const promoCode = session.metadata?.promoCode || capsule.promoCode;
   if (promoCode) {

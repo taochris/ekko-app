@@ -11,6 +11,8 @@ import {
   validatePromoCodeForOrder,
 } from "../../../lib/pricing";
 import { splitOrderLineAmounts } from "../../../lib/pricingTypes";
+import { sanitizeGaIdentifiers } from "../../../lib/ga4Server";
+import { GA_CURRENCY, buildGaItems } from "../../../lib/ga4Items";
 
 export const runtime = "nodejs";
 
@@ -36,6 +38,7 @@ export async function POST(req: NextRequest) {
       manifest,
       promoCode,
       expectedTotalCents,
+      analytics,
     } = await req.json();
 
     const origin = getTrustedServerOrigin();
@@ -189,6 +192,7 @@ export async function POST(req: NextRequest) {
 
     await updateCapsule(capsuleId, {
       billedAmountCents: finalTotalCents,
+      ...sanitizeGaIdentifiers(analytics),
       ...(isVerifiedAdminBypass ? { isTestOrder: true } : {}),
       ...(appliedCode ? { promoCode: appliedCode, discountCents } : {}),
     } as Record<string, unknown>);
@@ -329,7 +333,24 @@ export async function POST(req: NextRequest) {
       throw persistErr;
     }
 
-    return NextResponse.json({ url: session.url, capsuleId });
+    return NextResponse.json({
+      url: session.url,
+      capsuleId,
+      analytics: {
+        currency: GA_CURRENCY,
+        value: finalTotalCents / 100,
+        ...(appliedCode ? { coupon: appliedCode } : {}),
+        items: buildGaItems({
+          isPorteClef,
+          withNfc,
+          storage: validStorage,
+          withSmartSearch,
+          mainCents: mainLineCents,
+          smartCents: smartLineCents,
+          coupon: appliedCode || undefined,
+        }),
+      },
+    });
   } catch (err: unknown) {
     console.error("[stripe/checkout]", err);
     return NextResponse.json({ error: (err as Error).message }, { status: 500 });

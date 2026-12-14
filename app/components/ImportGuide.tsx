@@ -4,6 +4,7 @@ import { motion, AnimatePresence } from "framer-motion";
 import { useDropzone } from "react-dropzone";
 import JSZip from "jszip";
 import MobileLanding from "./MobileLanding";
+import { trackAudioImportStarted } from "../lib/analytics";
 
 interface ImportGuideProps {
   theme: string;
@@ -189,6 +190,7 @@ export default function ImportGuide({ theme, config, onAudiosImported, onCoverSe
     const audioFiles: File[] = [];
     const zipFiles: File[] = [];
 
+    trackAudioImportStarted(acceptedFiles.length, acceptedFiles.some((f) => f.name.toLowerCase().endsWith(".zip")));
     for (const file of acceptedFiles) {
       if (file.type.startsWith("audio/") || file.name.match(/\.(mp3|wav|ogg|m4a|aac|opus|flac)$/i)) {
         audioFiles.push(file);

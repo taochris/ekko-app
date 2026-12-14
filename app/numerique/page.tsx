@@ -1,7 +1,9 @@
 "use client";
+import { useEffect } from "react";
 import { motion } from "framer-motion";
 import BlobBackground from "../components/BlobBackground";
 import { usePricing } from "../lib/usePricing";
+import { trackViewItem } from "../lib/analytics";
 
 const font = "Georgia, serif";
 const gold = "#c9a96e";
@@ -67,6 +69,9 @@ const THEMES = [
 export default function NumeriquePage() {
   const { skus, formatEurFromCents } = usePricing();
   const num7j = skus.numerique_7j;
+  useEffect(() => {
+    if (num7j.effectivePriceCents > 0) trackViewItem({ isPorteClef: false, storage: 0, mainCents: num7j.effectivePriceCents });
+  }, [num7j.effectivePriceCents]);
   return (
     <div style={{ position: "relative", minHeight: "100vh", width: "100%", overflowX: "hidden" }}>
       <BlobBackground variant="home" />

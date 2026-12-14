@@ -9,6 +9,7 @@ import ImportGuide from "../../components/ImportGuide";
 import PorteClefFinalize from "../../components/PorteClefFinalize";
 import { EchoRevealScreen } from "../../components/ThemePage";
 import { useAuth } from "../../context/AuthContext";
+import { trackVocapsuleCreated } from "../../lib/analytics";
 import { uploadAudiosToStorage } from "../../lib/audioStorage";
 import { loadDraftAudios, saveDraftAudios, saveDraftState, loadDraftState, clearDraft } from "../../lib/draftStorage";
 import type { CapsuleManifest, CapsuleBookmark } from "../../lib/capsules";
@@ -57,6 +58,7 @@ export default function CapsulePage({ params }: { params: Promise<{ id: string }
   const [loadError, setLoadError] = useState<string | null>(null);
   const [retrying, setRetrying] = useState(false);
   const claimedRef = useRef(false);
+  const ga4EnsuredRef = useRef(false);
   const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
   const fetchStatus = async (): Promise<CapsuleState | null> => {
@@ -120,6 +122,14 @@ export default function CapsulePage({ params }: { params: Promise<{ id: string }
         claimedRef.current = true;
         fetch(`/api/capsules/${id}/dev-claim`, { method: "POST" })
           .catch((e) => console.error("[dev-claim] error:", e));
+      }
+
+      if (sessionId && !ga4EnsuredRef.current) {
+        ga4EnsuredRef.current = true;
+        fetch(`/api/capsules/${id}/ga4-purchase?session_id=${encodeURIComponent(sessionId)}`, { method: "POST" }).catch(() => {});
+      }
+      if (sessionId && data.status === "ready") {
+        trackVocapsuleCreated(id, { productType: data.productType, nfc: data.nfcEnabled, smartSearch: data.smartSearchEnabled });
       }
 
       if (data.status === "ready" || data.status === "failed" || data.status === "expired") {

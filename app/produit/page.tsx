@@ -4,6 +4,7 @@ import { useSearchParams } from "next/navigation";
 import { motion } from "framer-motion";
 import BlobBackground from "../components/BlobBackground";
 import { usePricing } from "../lib/usePricing";
+import { trackConfiguratorStarted, trackViewItem } from "../lib/analytics";
 
 // ─── Formats de porte-clés ──────────────────────────────────────────────
 const FORMATS = [
@@ -116,6 +117,11 @@ function ProduitPageInner() {
   const currentFormat = FORMATS.find((f) => f.id === selectedFormat) ?? FORMATS[0];
   const currentMaterial = MATERIALS.find((m) => m.id === selectedMaterial) ?? MATERIALS[0];
   const carouselImages = currentFormat.carousel ?? [];
+
+  const activeCents = activeSku.effectivePriceCents;
+  useEffect(() => {
+    if (activeCents > 0) trackViewItem({ isPorteClef: true, withNfc: selectedVariant === "nfc", mainCents: activeCents });
+  }, [selectedVariant, activeCents]);
 
   const chooseFormat = (id: string) => {
     setSelectedFormat(id);
@@ -649,6 +655,7 @@ function ProduitPageInner() {
       }}>
         <a
           href={`/produit/themes?format=${selectedFormat}&variant=${selectedVariant}`}
+          onClick={() => trackConfiguratorStarted({ isPorteClef: true, withNfc: selectedVariant === "nfc", mainCents: activeCents })}
           style={{
             display: "inline-block", padding: "16px 40px", borderRadius: 50,
             background: "linear-gradient(135deg, rgba(201,169,110,0.3), rgba(201,169,110,0.5))",

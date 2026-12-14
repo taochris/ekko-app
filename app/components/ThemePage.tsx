@@ -1,6 +1,7 @@
 "use client";
 import { useState, useEffect, useRef } from "react";
 import { getAuth } from "firebase/auth";
+import { getGaIdentifiers, trackAudioImportCompleted, trackBeginCheckout } from "../lib/analytics";
 import { motion } from "framer-motion";
 import { useRouter } from "next/navigation";
 import BlobBackground from "./BlobBackground";
@@ -147,6 +148,7 @@ export default function ThemePage({
 
   const handleAudiosImported = async (files: File[]) => {
     setImportedAudios(files);
+    trackAudioImportCompleted(files.length);
     await saveDraftAudios("current", files);
     setStep("smart-offer");
   };
@@ -204,7 +206,7 @@ export default function ThemePage({
         "Content-Type": "application/json",
         ...(idToken ? { Authorization: `Bearer ${idToken}` } : {}),
       },
-      body: JSON.stringify({ ...payload, ...(isAdminTestUser && idToken ? { devBypass: true } : {}) }),
+      body: JSON.stringify({ ...payload, analytics: getGaIdentifiers(), ...(isAdminTestUser && idToken ? { devBypass: true } : {}) }),
     });
     const data = await res.json();
     if (data.capsuleId) {
@@ -251,6 +253,7 @@ export default function ThemePage({
       return;
     }
     if (data.url) {
+      trackBeginCheckout(data.analytics);
       window.location.href = data.url;
     }
   };
@@ -879,10 +882,12 @@ function CapsuleScreen({
           manifest,
           ...(appliedPromo ? { promoCode: appliedPromo.code } : {}),
           expectedTotalCents: finalCents,
+          analytics: getGaIdentifiers(),
         }),
       });
       const data = await res.json();
       if (data.url) {
+        trackBeginCheckout(data.analytics);
         // Stocker la photo en sessionStorage (avec await) pour l'uploader après paiement Stripe
         if (coverPhoto) {
           try {

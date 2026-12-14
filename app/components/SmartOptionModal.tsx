@@ -5,6 +5,7 @@ import { motion } from "framer-motion";
 import dynamic from "next/dynamic";
 import SmartOptionShowcase from "./SmartOptionShowcase";
 import { usePricing } from "../lib/usePricing";
+import { trackNfcSelected } from "../lib/analytics";
 
 const SmartScene3D = dynamic(() => import("./SmartScene3D"), { ssr: false });
 
@@ -370,7 +371,7 @@ export default function SmartOptionModal({
                     </button>
                     <button
                       type="button"
-                      onClick={() => setNfcEnabled(true)}
+                      onClick={() => { setNfcEnabled(true); trackNfcSelected("smart_option"); }}
                       style={{
                         padding: "10px 12px",
                         borderRadius: 10,
