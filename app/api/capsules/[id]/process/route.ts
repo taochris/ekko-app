@@ -226,7 +226,11 @@ export async function POST(_req: NextRequest, { params }: { params: Promise<{ id
       });
     }
 
-    const ext = tempFiles[0].name.split(".").pop() ?? "opus";
+    const sourceExt = (tempFiles[0].name.split(".").pop() ?? "opus").toLowerCase();
+    // Single files are copied. For merges, match the container to the encoder.
+    const ext = tempFiles.length === 1 || sourceExt === "ogg" || sourceExt === "opus"
+      ? sourceExt
+      : "m4a";
     const mimeByExt: Record<string, string> = {
       opus: "audio/ogg; codecs=opus",
       ogg: "audio/ogg",
@@ -240,7 +244,7 @@ export async function POST(_req: NextRequest, { params }: { params: Promise<{ id
     await Promise.all(
       tempFiles.map(async (f, i) => {
         const [buf] = await f.download();
-        const fExt = f.name.split(".").pop() ?? ext;
+        const fExt = f.name.split(".").pop() ?? sourceExt;
         const p = path.join(tmpDir, `input_${i}.${fExt}`);
         await fs.writeFile(p, buf);
         orderedPaths[i] = p;
