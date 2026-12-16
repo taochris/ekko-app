@@ -45,7 +45,7 @@ export function buildKeychainEmail({ capsuleId, engraveName, format, shippingNam
         </td></tr>
         <tr><td style="padding:36px 40px;">
           <p style="margin:0 0 20px;font-size:15px;color:rgba(240,232,216,0.85);line-height:1.75;">Merci ${safeShippingName} pour votre commande. ✦</p>
-          <p style="margin:0 0 24px;font-size:15px;color:rgba(240,232,216,0.85);line-height:1.75;">Votre porte-clé en bois gravé au laser est en cours de fabrication. Vous recevrez un second email dès l'expédition.</p>
+          <p style="margin:0 0 24px;font-size:15px;color:rgba(240,232,216,0.85);line-height:1.75;">Votre porte-clé en bois gravé au laser est en cours de fabrication.</p>
           <table width="100%" cellpadding="0" cellspacing="0" style="background:rgba(201,169,110,0.06);border:1px solid rgba(201,169,110,0.2);border-radius:14px;margin:0 0 28px;">
             <tr><td style="padding:22px 24px;">
               <p style="margin:0 0 14px;font-size:11px;letter-spacing:0.2em;text-transform:uppercase;color:#c9a96e;">Récapitulatif commande</p>
@@ -62,7 +62,7 @@ export function buildKeychainEmail({ capsuleId, engraveName, format, shippingNam
               <p style="margin:0;font-family:ui-monospace,monospace;font-size:12px;color:rgba(240,232,216,0.4);">${safeCapsuleId}</p>
             </td></tr>
           </table>
-          <p style="margin:0;font-size:13px;color:rgba(240,232,216,0.5);line-height:1.75;font-style:italic;">Des questions ? Répondez à cet email ou écrivez-nous à <a href="mailto:vosekko@outlook.com" style="color:#c9a96e;">vosekko@outlook.com</a>.</p>
+          <p style="margin:0;font-size:13px;color:rgba(240,232,216,0.5);line-height:1.75;font-style:italic;">Des questions ? Écrivez-nous à <a href="mailto:vosekko@outlook.com" style="color:#c9a96e;">vosekko@outlook.com</a>.</p>
         </td></tr>
         <tr><td style="padding:20px 40px 28px;border-top:1px solid rgba(255,255,255,0.06);text-align:center;">
           <p style="margin:0;font-size:11px;color:rgba(240,232,216,0.25);">© VOSEKKO · <a href="https://www.vosekko.com" style="color:rgba(240,232,216,0.35);text-decoration:none;">www.vosekko.com</a> · <a href="https://www.vosekko.com/cgv" style="color:rgba(240,232,216,0.35);text-decoration:none;">CGV</a></p>
@@ -333,6 +333,7 @@ export async function sendKeychainOrderEmails({
     try {
       const { data, error } = await resend.emails.send({
         from: "VOSEKKO <ekko@vosekko.com>",
+        replyTo: "vosekko@outlook.com",
         to: customerEmail,
         subject: "Votre porte-clé VOSEKKO est en cours de fabrication ✦",
         html: buildKeychainEmail({ capsuleId, engraveName, format, shippingName, nfcEnabled, smartSearchEnabled: amount >= (nfcEnabled ? 3090 : 2790), amountCents: amount }),

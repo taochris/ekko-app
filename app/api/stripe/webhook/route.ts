@@ -62,7 +62,7 @@ function buildConfirmationEmail({ capsuleUrl, capsuleId }: { capsuleUrl: string;
               </p>
 
               <p style="margin:0 0 8px;font-size:15px;color:rgba(240,232,216,0.85);line-height:1.75;">
-                Si vous avez des questions, répondez simplement à cet email ou contactez-nous à{' '}
+                Si vous avez des questions, contactez-nous à{' '}
                 <a href="mailto:vosekko@outlook.com" style="color:#c9a96e;text-decoration:underline;">vosekko@outlook.com</a>.
               </p>
 
@@ -201,6 +201,7 @@ export async function POST(req: NextRequest) {
           const resumeUrl = `${origin}/capsule/${capsuleId}?mode=select`;
           resend.emails.send({
             from: "VOSEKKO <ekko@vosekko.com>",
+            replyTo: "vosekko@outlook.com",
             to: customerEmail,
             subject: "Paiement confirmé · Sélectionnez vos souvenirs intelligents VOSEKKO ✦",
             html: buildConfirmationEmail({ capsuleUrl: resumeUrl, capsuleId }),
@@ -241,6 +242,7 @@ export async function POST(req: NextRequest) {
           if (customerEmail) {
             resend.emails.send({
               from: "VOSEKKO <ekko@vosekko.com>",
+              replyTo: "vosekko@outlook.com",
               to: customerEmail,
               subject: "Votre porte-clé VOSEKKO est en cours de fabrication ✦",
               html: buildKeychainEmail({ capsuleId, engraveName, format, shippingName, nfcEnabled, smartSearchEnabled, amountCents: amount }),
@@ -273,6 +275,7 @@ export async function POST(req: NextRequest) {
             const capsuleUrl = `${origin}/capsule/${capsuleId}`;
             resend.emails.send({
               from: "VOSEKKO <ekko@vosekko.com>",
+              replyTo: "vosekko@outlook.com",
               to: customerEmail,
               subject: "Votre vocapsule VOSEKKO est en cours de création ✦",
               html: buildConfirmationEmail({ capsuleUrl, capsuleId }),

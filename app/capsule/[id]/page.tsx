@@ -857,9 +857,6 @@ function KeychainSuccessScreen({
           </div>
         </motion.div>
 
-        <p style={{ fontFamily: "Georgia, serif", fontSize: 11, color: "rgba(240,232,216,0.25)", fontStyle: "italic", marginTop: 8 }}>
-          Vous recevrez un second email lors de l&apos;expédition.
-        </p>
       </motion.div>
     </>
   );
