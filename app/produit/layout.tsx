@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { SITE_URL } from "../lib/site";
 import { getPublicPricingSnapshot } from "../lib/pricing";
+import { computeStats, getApprovedReviews } from "../lib/reviews";
 import {
   formatEurFromCents,
   formatSchemaPriceFromCents,
@@ -128,6 +129,9 @@ export default async function ProduitLayout({ children }: { children: React.Reac
   const minKeychainCents = Math.min(qrSku.effectivePriceCents, nfcSku.effectivePriceCents);
   const description = `Réunissez plusieurs messages vocaux de vos proches et réécoutez-les en scannant un porte-clé en bois gravé avec QR code, ou via l'option NFC. Dès ${formatEurFromCents(minKeychainCents)}, 20 ans d'accès en ligne.`;
 
+  const approved = await getApprovedReviews(50);
+  const stats = computeStats(approved);
+
   const jsonLd = {
     "@context": "https://schema.org",
     "@type": "Product",
@@ -141,6 +145,24 @@ export default async function ProduitLayout({ children }: { children: React.Reac
       buildOfferSchema(qrSku, "qr", "QR code gravé"),
       buildOfferSchema(nfcSku, "nfc", "QR code + puce NFC"),
     ],
+    ...(stats.count > 0
+      ? {
+          aggregateRating: {
+            "@type": "AggregateRating",
+            ratingValue: stats.average.toFixed(1),
+            reviewCount: stats.count,
+            bestRating: 5,
+            worstRating: 1,
+          },
+          review: approved.slice(0, 10).map((r) => ({
+            "@type": "Review",
+            author: { "@type": "Person", name: r.name },
+            datePublished: r.createdAt.slice(0, 10),
+            reviewRating: { "@type": "Rating", ratingValue: r.rating, bestRating: 5, worstRating: 1 },
+            reviewBody: r.text,
+          })),
+        }
+      : {}),
   };
 
   return (

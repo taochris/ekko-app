@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useAuth, EkkoUser } from "../context/AuthContext";
 import BlobBackground from "../components/BlobBackground";
 import AdminKeychainPanel from "../components/AdminKeychainPanel";
+import AdminReviewsPanel from "../components/AdminReviewsPanel";
 import AdminPricingPanel from "../components/AdminPricingPanel";
 import { updateProfile, updateEmail, getAuth, deleteUser } from "firebase/auth";
 import { doc, getDoc, setDoc } from "firebase/firestore";
@@ -275,6 +276,7 @@ function AccountInner({ user, logout }: { user: EkkoUser; logout: () => void }) 
           {(user.uid === "P2zXABb32JWGnOT0TZicWLL35lk2" || user.email?.toLowerCase() === "taochris66@hotmail.fr" || user.email?.toLowerCase() === "vosekko@outlook.com") && (
             <>
               <AdminKeychainPanel accent={accent} />
+              <AdminReviewsPanel accent={accent} />
               <AdminPricingPanel accent={accent} />
             </>
           )}

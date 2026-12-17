@@ -67,6 +67,19 @@ export function verifyCronSecretHeader(req: NextRequest): boolean {
   }
 }
 
+export function verifyAtelierSecretHeader(req: NextRequest): boolean {
+  const configured = (process.env.ATELIER_SECRET ?? "").trim();
+  if (configured.length < 24) return false;
+  const authHeader = req.headers.get("authorization") ?? "";
+  const bearer = authHeader.startsWith("Bearer ") ? authHeader.slice(7).trim() : "";
+  if (!bearer || bearer.length !== configured.length) return false;
+  try {
+    return crypto.timingSafeEqual(Buffer.from(bearer, "utf8"), Buffer.from(configured, "utf8"));
+  } catch {
+    return false;
+  }
+}
+
 export function isCronSecretConfigured(): boolean {
   return (process.env.CRON_SECRET ?? "").trim().length >= 16;
 }

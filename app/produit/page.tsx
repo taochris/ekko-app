@@ -3,6 +3,7 @@ import { Suspense, useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { motion } from "framer-motion";
 import BlobBackground from "../components/BlobBackground";
+import ReviewsSummary from "../components/ReviewsSummary";
 import { usePricing } from "../lib/usePricing";
 import { trackConfiguratorStarted, trackViewItem } from "../lib/analytics";
 
@@ -176,6 +177,7 @@ function ProduitPageInner() {
           }}>
             Porte-clé audio personnalisé avec <em style={{ fontStyle: "italic", color: "#c9a96e" }}>QR code</em>
           </h1>
+          <ReviewsSummary />
           <p style={{
             fontFamily: "Georgia, serif",
             fontSize: 16, lineHeight: 1.8,

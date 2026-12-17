@@ -4,6 +4,7 @@ import { useState, useEffect } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import BlobBackground from "./BlobBackground";
 import ThemeCard from "./ThemeCard";
+import ReviewsSummary from "./ReviewsSummary";
 
 /* ─── Navigation ─────────────────────────────────────────────────────── */
 const NAV_LINKS = [
@@ -620,6 +621,7 @@ export default function HomePage() {
                 La voix qu&apos;on garde{" "}
                 <em style={{ fontStyle: "italic", background: "linear-gradient(135deg, #ecd5a0 0%, #c9a96e 50%, #b08940 100%)", WebkitBackgroundClip: "text", backgroundClip: "text", WebkitTextFillColor: "transparent", color: gold }}>sur soi.</em>
               </h1>
+              <ReviewsSummary align="left" />
               <p style={{ fontFamily: font, fontSize: 20, lineHeight: 1.6, color: "rgba(240,232,216,0.92)", margin: "0 0 20px", maxWidth: 400, textShadow: "0 1px 8px rgba(0,0,0,0.7)" }}>
                 Transformez vos messages vocaux préférés en porte-clés gravés.
               </p>

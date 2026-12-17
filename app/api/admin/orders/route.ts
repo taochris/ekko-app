@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { verifyAdminRequest } from "../../../lib/adminAuth";
 import { getAdminFirestore } from "../../../lib/firebaseAdmin";
+import { ShipError, shipOrder, unshipOrder } from "../../../lib/shipping";
 import { generateLightBurnSVG, shortQrUrl, sendTelegramOrderAlert } from "../../../lib/order-emails";
 
 export const runtime = "nodejs";
@@ -94,11 +95,17 @@ export async function POST(req: NextRequest) {
     const capsuleId = String(body.capsuleId ?? "").trim();
     const shipped = Boolean(body.shipped);
     if (!capsuleId) return NextResponse.json({ error: "capsuleId manquant" }, { status: 400 });
-    await db.collection("capsules").doc(capsuleId).update({
-      shipped,
-      shippedAt: shipped ? new Date().toISOString() : null,
-    });
-    return NextResponse.json({ ok: true, shipped });
+    try {
+      if (shipped) {
+        const result = await shipOrder(capsuleId);
+        return NextResponse.json({ ok: true, shipped, mail: result.mail });
+      }
+      await unshipOrder(capsuleId);
+      return NextResponse.json({ ok: true, shipped });
+    } catch (e) {
+      if (e instanceof ShipError) return NextResponse.json({ error: e.message }, { status: e.status });
+      throw e;
+    }
   }
 
   if (action === "downloadSvg") {

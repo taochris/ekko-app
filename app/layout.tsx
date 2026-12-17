@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { Cormorant_Garamond, Cormorant } from "next/font/google";
 import CookieBanner from "./components/CookieBanner";
 import AnalyticsWrapper from "./components/AnalyticsWrapper";
+import ReviewsSideBanner from "./components/ReviewsSideBanner";
 import "./globals.css";
 import AuthProvider from "./components/AuthProvider";
 import { SITE_URL } from "./lib/site";
@@ -67,6 +68,7 @@ export default function RootLayout({
       <body className="min-h-screen w-full bg-[#0d0a0f] text-[#f0e8d8]">
         <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(siteJsonLd) }} />
         <AuthProvider>{children}</AuthProvider>
+        <ReviewsSideBanner />
         <AnalyticsWrapper />
         <CookieBanner />
       </body>
