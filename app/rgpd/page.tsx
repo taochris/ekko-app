@@ -83,7 +83,7 @@ export default function RGPDPage() {
               Politique de confidentialité
             </h1>
             <p className="ekko-serif" style={{ fontSize: 13, color: "rgba(240,232,216,0.35)" }}>
-              En vigueur au 14 décembre 2026 — Service VOSEKKO · www.vosekko.com
+              En vigueur au 17 décembre 2026 — Service VOSEKKO · www.vosekko.com
             </p>
             <div style={{ height: 1, background: "rgba(255,255,255,0.06)", marginTop: 28 }} />
           </div>
@@ -177,7 +177,7 @@ export default function RGPDPage() {
 
         <Section title="3 — Base légale des traitements">
           <Ul>
-            <Li>Consentement (article 6, paragraphe 1, point a du RGPD) — mesure facultative de la fréquentation et des ventes, y compris le rapprochement des achats et des visites pour évaluer nos campagnes.</Li>
+            <Li>Intérêt légitime à connaître la fréquentation globale des pages publiques (article 6, paragraphe 1, point f du RGPD), avec droit d’opposition. Consentement (article 6, paragraphe 1, point a du RGPD) — mesure facultative de la fréquentation et des ventes, y compris le rapprochement des achats et des visites pour évaluer nos campagnes.</Li>
             <Li><strong style={{ color: "#f0e8d8" }}>Exécution du contrat (art. 6.1.b RGPD)</strong> — création du compte, traitement des audios, accès à la vocapsule et livraison du porte-clé commandé.</Li>
             <Li><strong style={{ color: "#f0e8d8" }}>Obligation légale (art. 6.1.c RGPD)</strong> — conservation des données comptables (10 ans).</Li>
             <Li><strong style={{ color: "#f0e8d8" }}>Intérêt légitime (art. 6.1.f RGPD)</strong> — sécurité de la plateforme, prévention des abus.</Li>
@@ -244,9 +244,10 @@ export default function RGPDPage() {
         <div id="cookies" style={{scrollMarginTop: 80}}>
           <Section title="7 — Cookies et mesure des ventes">
             <P>Le fonctionnement du compte et la mémorisation de vos préférences nécessitent un stockage technique. Vous pouvez utiliser le site et commander sans accepter la mesure d’audience.</P>
-            <P>Si vous choisissez « Accepter », VOSEKKO active Google Analytics 4 et Vercel Analytics pour mesurer la fréquentation et améliorer le site. Google Analytics nous aide aussi à comprendre quelles campagnes conduisent à une commande en reliant vos achats à vos visites.</P>
-            <P>Nous mesurons aussi les étapes de création de votre vocapsule, notamment les imports, l’utilisation de la recherche assistée et le choix des options. Les cookies Google Analytics (_ga et _ga_HSCJ0SY2NK) permettent de reconnaître un navigateur et une session. Lors du passage au paiement, nous enregistrons les identifiants de mesure avec la commande. Après confirmation du paiement, notre serveur peut transmettre à Google ces identifiants, une référence dérivée de la transaction, les produits, le montant, la devise et le code promotionnel éventuel. Cette référence permet d’éviter les doublons. Les enregistrements vocaux et les données de carte bancaire ne font pas partie de cet événement.</P>
-            <P>Nous mémorisons votre choix pendant 180 jours dans ce navigateur. Pour le retirer, sélectionnez « Gérer mes cookies » puis « Refuser ». Ce retrait concerne les mesures futures et ne remet pas en cause les traitements déjà effectués. Vous pouvez aussi modifier votre choix depuis le bas de la page d’accueil.</P>
+            <P>Dès la première requête, le serveur compte par défaut les chargements de certaines pages publiques. Il conserve uniquement des totaux par date, heure et rubrique, dont les arrivées directes ou externes, dans 31 emplacements réutilisés cycliquement sur Firebase (Google). Les anciens totaux sont remplacés lors de la réutilisation de leur emplacement. Le compteur ne conserve ni adresse IP, ni URL complète, ni identifiant et ne rapproche aucune commande de ces comptages. Vous pouvez vous opposer aux comptages futurs avec « Tout refuser » ou dans « Personnaliser ». Le cookie technique vo-no-count mémorise uniquement cette opposition pendant 180 jours. Le premier chargement déjà agrégé ne peut être retiré individuellement.</P>
+            <P>« Tout accepter » active aussi Google Analytics 4 et Vercel Analytics. « Personnaliser » permet de les choisir séparément. Vercel Analytics mesure la fréquentation. Google Analytics nous aide aussi à comprendre quelles campagnes conduisent à une commande en reliant vos achats à vos visites.</P>
+            <P>Avec votre accord pour Google Analytics, nous mesurons aussi les étapes de création de votre vocapsule, notamment les imports, l’utilisation de la recherche assistée et le choix des options. Les cookies Google Analytics (_ga et _ga_HSCJ0SY2NK) permettent de reconnaître un navigateur et une session. Lors du passage au paiement, nous enregistrons les identifiants de mesure avec la commande. Après confirmation du paiement, notre serveur peut transmettre à Google ces identifiants, une référence dérivée de la transaction, les produits, le montant, la devise et le code promotionnel éventuel. Cette référence permet d’éviter les doublons. Les enregistrements vocaux et les données de carte bancaire ne font pas partie de cet événement.</P>
+            <P>Nous mémorisons votre choix pendant 180 jours dans ce navigateur. Pour le retirer, sélectionnez « Gérer mes cookies » puis « Tout refuser ». Ce retrait concerne les mesures futures et ne remet pas en cause les traitements déjà effectués. Vous pouvez aussi modifier votre choix depuis le bas de la page d’accueil.</P>
             <CookieSettings />
             <P>Consultez les politiques de <a href="https://policies.google.com/privacy?hl=fr" style={{textDecoration:"underline"}}>Google</a> et de <a href="https://vercel.com/legal/privacy-policy" style={{textDecoration:"underline"}}>Vercel</a> pour en savoir plus.</P>
           </Section>
@@ -263,7 +264,7 @@ export default function RGPDPage() {
         {/* Footer */}
         <div style={{ height: 1, background: "rgba(255,255,255,0.06)", marginBottom: 24 }} />
         <p className="ekko-serif" style={{ fontSize: 12, color: "rgba(240,232,216,0.25)", textAlign: "center" }}>
-          Politique de confidentialité en vigueur au 14 décembre 2026 · VosEkko ·{" "}
+          Politique de confidentialité en vigueur au 17 décembre 2026 · VosEkko ·{" "}
           <a href="mailto:vosekko@outlook.com" style={{ color: "rgba(240,232,216,0.35)" }}>vosekko@outlook.com</a>
         </p>
 

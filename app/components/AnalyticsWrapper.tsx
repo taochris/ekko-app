@@ -5,7 +5,7 @@ import Script from "next/script";
 import { Analytics } from "@vercel/analytics/react";
 import {
   GA_MEASUREMENT_ID,
-  getConsentSnapshot,
+  getConsentSnapshot, vercelConsent,
   isTestMode,
   isTrackingAllowedHost,
   trackEvent,
@@ -21,6 +21,7 @@ export default function AnalyticsWrapper() {
   const consent = useSyncExternalStore(subscribeStorage, getConsentSnapshot, () => null);
   const allowedHost = useSyncExternalStore(subscribeStorage, isTrackingAllowedHost, () => false);
   const testMode = useSyncExternalStore(subscribeStorage, isTestMode, () => false);
+  const vercel = useSyncExternalStore(subscribeStorage, vercelConsent, () => false);
   const active = consent === "accepted" && allowedHost;
   const pathname = usePathname();
   const lastPath = useRef<string | null>(null);
@@ -41,7 +42,9 @@ export default function AnalyticsWrapper() {
     lastLocation.current = location;
   }, [active, pathname]);
 
-  if (!active) return null;
+  const audience = allowedHost && !testMode && vercel
+    ? <Analytics beforeSend={(event) => ({ ...event, url: sanitizeAnalyticsUrl(event.url, window.location.hostname) })} /> : null;
+  if (!active) return audience;
 
   const extra = testMode ? `, debug_mode: true, traffic_type: 'internal'` : "";
 
@@ -64,9 +67,7 @@ export default function AnalyticsWrapper() {
           gtag('event', 'page_view', { page_location: loc, page_referrer: ref${extra} });
         `}
       </Script>
-      {!testMode && (
-        <Analytics beforeSend={(event) => ({ ...event, url: sanitizeAnalyticsUrl(event.url, window.location.hostname) })} />
-      )}
+      {audience}
     </>
   );
 }

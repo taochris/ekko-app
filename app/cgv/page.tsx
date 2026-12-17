@@ -108,7 +108,7 @@ export default function CGVPage() {
             Conditions Générales de Vente
           </h1>
           <p className="ekko-serif" style={{ fontSize: 13, color: "rgba(240,232,216,0.35)" }}>
-            Version du 14 décembre 2026 — VOSEKKO · www.vosekko.com
+            Version du 17 décembre 2026 — VOSEKKO · www.vosekko.com
           </p>
           <div style={{ height: 1, background: "rgba(255,255,255,0.06)", marginTop: 28 }} />
         </div>
@@ -268,7 +268,7 @@ export default function CGVPage() {
 
         {/* Article 8 */}
         <Section title="Article 8 — Protection des données personnelles (RGPD)">
-          <P>La mesure des visites et des ventes est facultative. Refuser ou retirer votre accord ne change ni le prix ni le traitement de votre commande. Consultez la <a href="/rgpd#cookies" style={{ textDecoration: "underline" }}>politique de confidentialité</a> pour connaître les données concernées et les modalités de retrait.</P>
+          <P>Le comptage global des chargements de pages est actif par défaut avec possibilité d’opposition. Google Analytics et Vercel Analytics sont facultatifs. Refuser ou retirer votre accord ne change ni le prix ni le traitement de votre commande. Consultez la <a href="/rgpd#cookies" style={{ textDecoration: "underline" }}>politique de confidentialité</a> pour connaître les données concernées et les modalités de retrait.</P>
           <CookieSettings />
           <P>
             VosEkko s&apos;engage à traiter vos données personnelles dans le strict respect du Règlement Général sur la Protection des Données (RGPD — Règlement UE 2016/679) et de la loi Informatique et Libertés modifiée.
@@ -286,7 +286,7 @@ export default function CGVPage() {
 
           <h3 className="ekko-serif" style={{ fontSize: 15, color: accent, marginTop: 24, marginBottom: 10, fontWeight: 400 }}>8.2 — Base légale du traitement</h3>
           <Ul>
-            <Li>Consentement (article 6, paragraphe 1, point a du RGPD) — mesure facultative de la fréquentation et des ventes, y compris le rapprochement des achats et des visites pour évaluer nos campagnes.</Li>
+            <Li>Intérêt légitime à connaître la fréquentation globale des pages publiques (article 6, paragraphe 1, point f du RGPD), avec droit d’opposition. Consentement (article 6, paragraphe 1, point a du RGPD) — mesure facultative de la fréquentation et des ventes, y compris le rapprochement des achats et des visites pour évaluer nos campagnes.</Li>
             <Li>Exécution du contrat (art. 6.1.b RGPD) — pour la création du compte, le traitement des audios et la livraison de la vocapsule.</Li>
             <Li>Obligation légale (art. 6.1.c RGPD) — pour la conservation des données comptables.</Li>
             <Li>Intérêt légitime (art. 6.1.f RGPD) — pour la sécurité et la prévention des abus.</Li>
@@ -387,7 +387,7 @@ export default function CGVPage() {
         {/* Footer */}
         <div style={{ height: 1, background: "rgba(255,255,255,0.06)", marginBottom: 24 }} />
         <p className="ekko-serif" style={{ fontSize: 12, color: "rgba(240,232,216,0.25)", textAlign: "center" }}>
-          CGV — version du 14 décembre 2026 · VosEkko ·{" "}
+          CGV — version du 17 décembre 2026 · VosEkko ·{" "}
           <a href="mailto:vosekko@outlook.com" style={{ color: "rgba(240,232,216,0.35)" }}>
             vosekko@outlook.com
           </a>

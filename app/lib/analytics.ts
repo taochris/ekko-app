@@ -57,6 +57,15 @@ export function getConsentSnapshot(): string | null {
   }
 }
 
+export function vercelConsent(): boolean {
+  const choice = getConsentSnapshot();
+  if (!choice) return false;
+  try {
+    const saved = JSON.parse(localStorage.getItem(CONSENT_KEY) || "null");
+    return saved?.vercel === true || (saved?.vercel === undefined && choice === "accepted");
+  } catch { return false; }
+}
+
 export function hasAnalyticsConsent(): boolean {
   return typeof window !== "undefined" && getConsentSnapshot() === "accepted";
 }
